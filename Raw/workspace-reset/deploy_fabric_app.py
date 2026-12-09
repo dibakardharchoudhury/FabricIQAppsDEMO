@@ -1226,6 +1226,34 @@ def fabric_item_exists(workspace_id: str, item_id: str, tenant: str) -> bool:
     )
 
 
+def regional_rayfin_endpoint_matches(
+    api_url: str, capacity_id: str, workspace_id: str, item_id: str, tenant: str
+) -> bool:
+    if not all(GUID_RE.fullmatch(value) for value in (capacity_id, workspace_id, item_id, tenant)):
+        return False
+    expected_path = (
+        f"/v1/tenants/{tenant}/workspaces/{workspace_id}"
+        f"/appbackends/{item_id}/BaaSService"
+    )
+    if not re.fullmatch(
+        r"https://[a-z][a-z0-9-]*\.pbidedicated\.windows\.net"
+        + re.escape(expected_path),
+        api_url.rstrip("/"),
+        re.IGNORECASE,
+    ):
+        return False
+    headers = fabric_headers(tenant)
+    workspace = fabric_get(f"workspaces/{workspace_id}", headers)
+    if str(workspace.get("capacityId") or "").casefold() != capacity_id.casefold():
+        return False
+    properties = fabric_get(
+        f"workspaces/{workspace_id}/appBackends/{item_id}/__private/extended-properties",
+        headers,
+    )
+    endpoint = (properties.get("extendedProperties") or {}).get("BaaSEndpoint")
+    return isinstance(endpoint, str) and endpoint.rstrip("/") == api_url.rstrip("/")
+
+
 def rayfin_api_targets_capacity(
     values: dict[str, str], deployment: dict[str, Any], capacity_id: str
 ) -> bool:
@@ -1234,11 +1262,20 @@ def rayfin_api_targets_capacity(
         values.get("RAYFIN_PUBLIC_API_URL", ""),
         str(deployment.get("fabricApiUrl") or ""),
     )
-    return all(expected_path in url.casefold() for url in urls)
+    if all(expected_path in url.casefold() for url in urls):
+        return True
+    if not urls[0] or urls[0].rstrip("/") != urls[1].rstrip("/"):
+        return False
+    return regional_rayfin_endpoint_matches(
+        urls[0], capacity_id,
+        str(deployment.get("fabricWorkspaceId") or ""),
+        str(deployment.get("fabricItemId") or ""),
+        str(deployment.get("fabricTenantId") or ""),
+    )
 
 
 def validate_rayfin_endpoint_contract(
-    capacity_id: str, workspace_id: str, item_id: str
+    capacity_id: str, workspace_id: str, item_id: str, tenant: str
 ) -> str:
     values, deployment = current_rayfin_target()
     env_url = values.get("RAYFIN_PUBLIC_API_URL", "").rstrip("/")
@@ -1255,10 +1292,15 @@ def validate_rayfin_endpoint_contract(
         f"/webapi/capacities/{capacity_id.casefold()}/workloads/baas/baasservice/"
         f"automatic/v1/workspaces/{workspace_id.casefold()}/appbackends/{item_id.casefold()}"
     )
-    if (
-        parsed.scheme != "https"
-        or parsed.hostname != expected_host
-        or parsed.path.rstrip("/").casefold() != expected_path
+    capacity_endpoint = (
+        parsed.scheme == "https"
+        and parsed.netloc == expected_host
+        and parsed.path.rstrip("/").casefold() == expected_path
+        and not parsed.query
+        and not parsed.fragment
+    )
+    if not capacity_endpoint and not regional_rayfin_endpoint_matches(
+        env_url, capacity_id, workspace_id, item_id, tenant
     ):
         raise DeployError(
             "Rayfin endpoint validation failed: generated API URL does not target the current "
@@ -2965,7 +3007,7 @@ def _deploy(args: argparse.Namespace, timings: DeploymentTimings) -> None:
         item_id = validate_fabric_app(workspace_id, args.tenant)
         hosting_state = validate_hosted_page(hosting_url, workspace_id, item_id, args.tenant)
     with timed_operation("Endpoint identity and browser-equivalent CORS/POST readiness"):
-        api_url = validate_rayfin_endpoint_contract(capacity_id, workspace_id, item_id)
+        api_url = validate_rayfin_endpoint_contract(capacity_id, workspace_id, item_id, tenant_id)
         publishable_key = validate_rayfin_publishable_key()
         validate_appbackend_cors(api_url, hosting_url, publishable_key, energy_enabled=energy_enabled)
     print(

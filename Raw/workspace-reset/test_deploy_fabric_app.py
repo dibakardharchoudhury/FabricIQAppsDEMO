@@ -2280,10 +2280,92 @@ class DeployOrderTests(unittest.TestCase):
         ):
             self.assertEqual(
                 DEPLOY.validate_rayfin_endpoint_contract(
-                    capacity_id, workspace_id, item_id
+                    capacity_id, workspace_id, item_id, "tenant"
                 ),
                 api_url,
             )
+
+    def test_regional_endpoint_requires_live_capacity_and_exact_endpoint_readback(self):
+        capacity = "22222222-2222-2222-2222-222222222222"
+        workspace = "33333333-3333-3333-3333-333333333333"
+        item = "44444444-4444-4444-4444-444444444444"
+        tenant = "55555555-5555-5555-5555-555555555555"
+        url = (
+            f"https://region.pbidedicated.windows.net/v1/tenants/{tenant}"
+            f"/workspaces/{workspace}/appbackends/{item}/BaaSService"
+        )
+        deployment = {
+            "fabricApiUrl": url + "/", "fabricWorkspaceId": workspace,
+            "fabricItemId": item, "fabricTenantId": tenant,
+        }
+        for live_capacity, live_url, accepted in (
+            (capacity, url + "/", True),
+            ("66666666-6666-6666-6666-666666666666", url, False),
+            (capacity, url.replace("region.", "other-region."), False),
+            (capacity, "", False),
+        ):
+            with (
+                self.subTest(capacity=live_capacity, endpoint=live_url),
+                patch.object(DEPLOY, "fabric_headers", return_value={}),
+                patch.object(DEPLOY, "fabric_get", side_effect=[
+                    {"capacityId": live_capacity},
+                    {"extendedProperties": {"BaaSEndpoint": live_url}},
+                ]) as get,
+                patch.object(DEPLOY, "current_rayfin_target", return_value=(
+                    {"RAYFIN_PUBLIC_API_URL": url}, deployment,
+                )),
+            ):
+                if accepted:
+                    self.assertEqual(
+                        DEPLOY.validate_rayfin_endpoint_contract(capacity, workspace, item, tenant),
+                        url,
+                    )
+                    self.assertEqual(get.call_args_list[1].args[0],
+                        f"workspaces/{workspace}/appBackends/{item}/__private/extended-properties")
+                else:
+                    with self.assertRaises(DEPLOY.DeployError):
+                        DEPLOY.validate_rayfin_endpoint_contract(capacity, workspace, item, tenant)
+            with (
+                patch.object(DEPLOY, "fabric_headers", return_value={}),
+                patch.object(DEPLOY, "fabric_get", side_effect=[
+                    {"capacityId": live_capacity},
+                    {"extendedProperties": {"BaaSEndpoint": live_url}},
+                ]),
+            ):
+                self.assertEqual(DEPLOY.rayfin_api_targets_capacity(
+                    {"RAYFIN_PUBLIC_API_URL": url}, deployment, capacity,
+                ), accepted)
+
+    def test_regional_endpoint_rejects_wrong_identity_or_unsafe_url_before_readback(self):
+        capacity, workspace, item, tenant = (
+            f"{digit * 8}-{digit * 4}-{digit * 4}-{digit * 4}-{digit * 12}"
+            for digit in "2345"
+        )
+        url = (
+            f"https://region.pbidedicated.windows.net/v1/tenants/{tenant}"
+            f"/workspaces/{workspace}/appbackends/{item}/BaaSService"
+        )
+        for invalid in (
+            url.replace(tenant, item), url.replace(workspace, item), url.replace(item, workspace),
+            url.replace("https:", "http:"), url.replace(".net/", ".net.evil.test/"),
+            url + "?redirect=other", url + "#fragment",
+        ):
+            with (
+                self.subTest(url=invalid),
+                patch.object(DEPLOY, "fabric_get") as get,
+                patch.object(DEPLOY, "current_rayfin_target", return_value=(
+                    {"RAYFIN_PUBLIC_API_URL": invalid}, {"fabricApiUrl": invalid},
+                )),
+            ):
+                with self.assertRaises(DEPLOY.DeployError):
+                    DEPLOY.validate_rayfin_endpoint_contract(capacity, workspace, item, tenant)
+                get.assert_not_called()
+        with (
+            patch.object(DEPLOY, "fabric_headers", return_value={}),
+            patch.object(DEPLOY, "fabric_get", side_effect=DEPLOY.DeployError("read failed")),
+        ):
+            with self.assertRaisesRegex(DEPLOY.DeployError, "read failed"):
+                DEPLOY.regional_rayfin_endpoint_matches(url, capacity, workspace, item, tenant)
 
     def test_cors_validation_retries_until_all_four_endpoints_are_ready(self):
         origin = "https://app.webapp.fabricapps.net"
