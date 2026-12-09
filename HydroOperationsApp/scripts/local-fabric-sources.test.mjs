@@ -885,6 +885,41 @@ test('explicit runtime configuration is canonical, identity-bound and has no dep
   await assert.rejects(discover(stale, 'fixture-token', discoveryFetch()), /live workspace capacity/)
 })
 
+test('regional AppBackend discovery requires authenticated exact endpoint readback, not native workload reuse', async () => {
+  const url = `https://region.pbidedicated.windows.net/v1/tenants/${id}/workspaces/${id}/appbackends/${id}/BaaSService/`
+  const input = { tenant_id: id, workspace_id: id, ontology_id: id, eventhouse_id: id,
+    database_id: id, lakehouse_id: id, appbackend_id: id, operational_sql_database_id: id,
+    api_url: url, publishable_key: 'pk-test' }
+  const parsed = runtimeConfiguration(input)
+  let readbackRequests = 0
+  const fetcher = endpoint => {
+    if (endpoint.endsWith('/__private/extended-properties')) {
+      readbackRequests++
+      return response({ extendedProperties: { BaaSEndpoint: url } })
+    }
+    return discoveryFetch()(endpoint)
+  }
+  const found = await discover(parsed, 'fixture-token', fetcher)
+  assert.equal(readbackRequests, 1)
+  assert.equal(found.workload_origin, null)
+  assert.equal(found.source.configuration_digest, parsed.configuration_digest)
+  for (const liveEndpoint of [undefined, url.replace('region.', 'other-region.')]) {
+    await assert.rejects(discover(parsed, 'fixture-token', endpoint =>
+      endpoint.endsWith('/__private/extended-properties')
+        ? response({ extendedProperties: { BaaSEndpoint: liveEndpoint } })
+        : discoveryFetch()(endpoint)), /live workspace capacity/)
+  }
+  await assert.rejects(discover(parsed, 'fixture-token', endpoint =>
+    endpoint.endsWith('/__private/extended-properties')
+      ? new Response('unavailable', { status: 503 }) : discoveryFetch()(endpoint)), /HTTP 503/)
+  for (const invalid of [
+    url.replace(`/tenants/${id}`, '/tenants/22222222-2222-2222-2222-222222222222'),
+    url.replace(`/workspaces/${id}`, '/workspaces/22222222-2222-2222-2222-222222222222'),
+    url.replace(`/appbackends/${id}`, '/appbackends/22222222-2222-2222-2222-222222222222'),
+    url.replace('.net/', '.net.evil.test/'), url + '?other=endpoint',
+  ]) assert.throws(() => runtimeConfiguration({ ...input, api_url: invalid }), /runtime/)
+})
+
 function fleetData() {
   const readStartedAt = new Date().toISOString()
   const equipment = Array.from({ length: 7 }, (_, i) => ({

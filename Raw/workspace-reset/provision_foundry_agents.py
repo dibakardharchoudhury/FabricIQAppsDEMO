@@ -293,9 +293,18 @@ def source_configuration_digest(tenant: str, workspace: str, ontology: str, valu
     ) for key in tuple(config)[:8]):
         raise RuntimeError("Hosted source identity is incomplete; all selected item IDs must be verified GUIDs.")
     api = urlparse(config["api_url"])
+    regional_path = (
+        f"/v1/tenants/{tenant}/workspaces/{workspace}"
+        f"/appbackends/{config['appbackend_id']}/BaaSService"
+    )
+    regional_endpoint = (
+        re.fullmatch(r"[a-z][a-z0-9-]*\.pbidedicated\.windows\.net", api.hostname or "")
+        and api.path.rstrip("/").casefold() == regional_path.casefold()
+    )
     if (api.scheme != "https" or api.username or api.password or api.port or api.query or api.fragment
-            or not re.fullmatch(r"[0-9a-f]{32}\.pbidedicated\.windows\.net", api.hostname or "")):
-        raise RuntimeError("Hosted source AppBackend endpoint is not the selected capacity endpoint.")
+            or not (regional_endpoint or re.fullmatch(
+                r"[0-9a-f]{32}\.pbidedicated\.windows\.net", api.hostname or ""))):
+        raise RuntimeError("Hosted source AppBackend endpoint is not a selected Fabric endpoint.")
     if not re.fullmatch(r"pk-\S+", config["publishable_key"]):
         raise RuntimeError("Hosted source publishable key is missing.")
     return hashlib.sha256(json.dumps(config, separators=(",", ":")).encode()).hexdigest()

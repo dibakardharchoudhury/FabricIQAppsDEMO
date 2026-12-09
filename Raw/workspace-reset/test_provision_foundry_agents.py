@@ -1564,6 +1564,25 @@ class PublishedIdentityTests(unittest.TestCase):
                 invalid = {**values, key: ""}
                 with self.assertRaises(RuntimeError):
                     module.source_configuration_digest(ids[0], ids[1], ids[2], invalid)
+        regional = (
+            f"https://region.pbidedicated.windows.net/v1/tenants/{ids[0]}"
+            f"/workspaces/{ids[1]}/appbackends/{ids[6]}/BaaSService/"
+        )
+        values["RAYFIN_PUBLIC_API_URL"] = regional
+        config["api_url"] = regional
+        self.assertEqual(
+            module.source_configuration_digest(ids[0], ids[1], ids[2], values),
+            hashlib.sha256(json.dumps(config, separators=(",", ":")).encode()).hexdigest(),
+        )
+        for invalid in (
+            regional.replace(ids[0], ids[1]), regional.replace(ids[1], ids[6]),
+            regional.replace(ids[6], ids[0]), regional + "?other=endpoint",
+            regional.replace(".net/", ".net.evil.test/"),
+        ):
+            with self.subTest(endpoint=invalid), self.assertRaises(RuntimeError):
+                module.source_configuration_digest(
+                    ids[0], ids[1], ids[2], {**values, "RAYFIN_PUBLIC_API_URL": invalid},
+                )
 
     def test_active_hosted_source_must_match_selected_deployment(self):
         tenant = "00000001-1111-4111-8111-000000000001"
