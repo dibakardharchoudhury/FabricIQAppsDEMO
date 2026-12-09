@@ -179,6 +179,9 @@ def run_release(spark, raw_contract, expected_sha256, target_workspace_id, targe
             cached.append(grouped)
             if not grouped.limit(1).count():
                 raise ContractError(f"{entity['id']}: empty golden entity; refusing an empty release.")
+            if (grouped.groupBy(F.upper(F.col("__mdm_key"))).count()
+                    .filter(F.col("count") > 1).limit(1).count()):
+                raise ContractError(f"{entity['id']}: case-insensitive business key collisions block publication; correct keys in Silver.")
             for index, prop in enumerate(entity["properties"]):
                 if prop["required"] and grouped.filter(F.col(f"distinct_{index}") == 0).limit(1).count():
                     raise ContractError(f"{entity['id']}.{prop['name']}: missing required values block publication.")

@@ -120,7 +120,7 @@ export function MasterDataApp() {
     mappings: c.mappings.map(m => sources.some(s => s.id === m.source) && m.target === property.name ? { ...m, reviewed: false } : m),
   }))
 
-  return <div className="mdm">
+  return <fieldset className="mdm mdm-edit-lock" disabled={busy} aria-busy={busy}>
     <aside className="mdm-sidebar">
       <a className="mdm-brand" href="./master-data.html"><span><Layers3 size={24} /></span>concord<span className="mdm-brand-dot">.</span></a>
       <div className="mdm-workspace"><span className="mdm-workspace-icon"><Boxes size={18} /></span><div>Data stewardship<small>MICROSOFT FABRIC</small></div></div>
@@ -273,7 +273,7 @@ export function MasterDataApp() {
         } catch (error) { setEditorError(message(error)) }
       }}>Apply draft</button></div>
     </section></div>}
-  </div>
+  </fieldset>
 }
 
 function MappingPanel({ entity, source, column, contract, existing, onSave, onAdd }: {

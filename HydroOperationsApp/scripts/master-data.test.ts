@@ -11,6 +11,33 @@ import { exampleContract, exampleSamples } from '../src/master-data/example.ts'
 import { parseOntologyContract, type DefinitionPart } from '../src/services/ontologyContract.ts'
 import { definitionFingerprint, ontologyIssues } from '../src/master-data/ontologyValidation.ts'
 import viteConfig from '../vite.config.ts'
+import { draftOwner } from '../src/master-data/draftOwner.ts'
+
+test('draft ownership retains the exact signed subject instead of the SDK display user ID', async () => {
+  const session = { isAuthenticated: true, isAnonymous: false, user: { id: 'alice', email: 'synthetic@example.test' } }
+  const token = (claims: unknown) => `header.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.signature`
+  const auth = {
+    getSession: () => session,
+    hasRefreshToken: () => true,
+    refreshSession: async () => ({ accessToken: token({ sub: '/workspaces/demo/users/alice' }), tokenType: 'Bearer', expiresIn: 300 }),
+  }
+  assert.equal(await draftOwner(auth), '/workspaces/demo/users/alice')
+  assert.equal(await draftOwner({ ...auth, refreshSession: async () => ({ accessToken: token({ sub: 'alice' }), tokenType: 'Bearer', expiresIn: 300 }) }), 'alice')
+  await assert.rejects(draftOwner({ ...auth, hasRefreshToken: () => false }), /refreshable session/)
+  await assert.rejects(draftOwner({ ...auth, getSession: () => ({ ...session, isAuthenticated: false }) }), /Sign in/)
+  for (const claims of [{}, { sub: '' }, { sub: 10 }, null]) {
+    await assert.rejects(draftOwner({ ...auth, refreshSession: async () => ({ accessToken: token(claims), tokenType: 'Bearer', expiresIn: 300 }) }), /no subject/)
+  }
+  for (const accessToken of ['not-a-token', 'header.!bad.signature', 'header.bm90LWpzb24.signature']) {
+    await assert.rejects(draftOwner({ ...auth, refreshSession: async () => ({ accessToken, tokenType: 'Bearer', expiresIn: 300 }) }), /subject token/)
+  }
+  await assert.rejects(draftOwner({ ...auth, refreshSession: async () => { throw new Error('Refresh denied') } }), /Refresh denied/)
+  let changed = false
+  await assert.rejects(draftOwner({
+    ...auth, getSession: () => changed ? { ...session, user: { ...session.user, id: 'bob' } } : session,
+    refreshSession: async () => { changed = true; return auth.refreshSession() },
+  }), /identity changed/)
+})
 
 function approved(): Contract {
   const c = exampleContract()
@@ -20,6 +47,15 @@ function approved(): Contract {
   return c
 }
 
+test('preview blocks case-insensitive key collisions within and across sources without silently merging identities', () => {
+  const contract = approved()
+  for (const samples of [
+    { crm: [{ customer_id: 'C1', name: 'First' }, { customer_id: 'c1', name: 'Second' }], erp: [] },
+    { crm: [{ customer_id: 'C1', name: 'First' }], erp: [{ customer_id: 'c1', name: 'Second' }] },
+  ]) {
+    assert.ok(preview(contract, samples).conflicts.some(message => message.includes('case-insensitive business key collisions')))
+  }
+})
 test('new columns, review gaps and missing live fingerprint block release', () => {
   const codes = validateContract(exampleContract()).map(i => i.code)
   assert.ok(codes.includes('new_column'))

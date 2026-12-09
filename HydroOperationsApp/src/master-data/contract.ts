@@ -249,6 +249,12 @@ export function preview(contract: Contract, samples: Samples) {
       }
     }
     rows[entity.id] = []
+    const foldedKeys = new Set<string>()
+    for (const key of groups.keys()) {
+      const folded = key.toUpperCase()
+      if (foldedKeys.has(folded)) conflicts.push(`${entity.id}: case-insensitive business key collisions block publication; correct keys in Silver.`)
+      foldedKeys.add(folded)
+    }
     if (!groups.size) conflicts.push(`${entity.id}: no sample business keys are available.`)
     for (const [key, inputs] of groups) {
       const result: Record<string, unknown> = {}

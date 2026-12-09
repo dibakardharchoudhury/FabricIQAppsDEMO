@@ -145,6 +145,8 @@ current-operator consent only.
    TMDL parser to verify entity/property types, single-property keys, and explicit
    many-to-one relationship endpoints and keys. No ontology is modified, and no
    graph materialization, GraphModel or agent is required.
+   While an asynchronous operation is pending, the workbench, including the
+   contract editor, is locked against edits so verification cannot replace newer decisions.
 7. Save an immutable private draft to Fabric SQL, or download a draft offline.
    **Prepare release candidate** performs fresh live ontology verification and
    exports canonical contract JSON with its SHA-256 shown in the app.
@@ -169,6 +171,11 @@ For an email with **require equal**, two unequal normalized addresses block the
 entire release. Null/empty values are treated as missing; `false` and numeric zero
 are valid values. Keys are never normalized. Duplicate source keys, blank keys,
 required-value gaps and orphan relationship keys are errors, never dropped rows.
+Distinct business keys that collide after case folding (for example `C1` and
+`c1`) also block the entire release before any Gold write. This check spans all
+contributing sources, preventing case-sensitive Spark identities from colliding
+in the case-insensitive semantic model. Keys are not silently merged or rewritten;
+correct the identity contract in Silver and reapprove it.
 
 For a new CRM `loyalty_tier`, either add and describe a canonical attribute in the
 contract and coordinate its declaration in the v2 ontology, or exclude it with a
@@ -184,6 +191,13 @@ surface an error and must be inspected before retrying. History uses stable,
 cursor-paginated reads. Metadata only is stored. Contract JSON uses MSSQL
 `NVARCHAR(MAX)`; Rayfin's bounded `@text({ max: ... })` is limited to 4,000
 characters and must not be used to truncate a contract.
+Before saving, the app uses the SDK's public session refresh operation and
+copies the refreshed token's complete subject into `createdBy`. The SDK's
+display user ID can omit a managed-hosting subject prefix and is not the policy
+identity. Only the subject is copied into the draft; token lifecycle/storage
+remains under the SDK's normal authentication management. SQL still enforces
+the signed subject on create/read. A non-refreshable session or
+failed refresh blocks the save and requires reconnecting to Fabric.
 
 Apply this additive schema through the existing canonical deployment flow. Do not
 expect SQL history to work against an older deployment without this entity.

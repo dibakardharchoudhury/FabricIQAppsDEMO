@@ -1,6 +1,7 @@
 import { RayfinClient } from '@microsoft/rayfin-client'
 import { ensureSignedInWithFabric } from '@microsoft/rayfin-auth-provider-fabric'
 import { canonicalJson, fingerprint, type Contract } from './contract'
+import { draftOwner } from './draftOwner'
 
 export type Draft = { id: string; name: string; contentHash: string; contractJson: string; createdBy: string; createdAt: Date }
 const baseUrl = import.meta.env.VITE_RAYFIN_API_URL as string | undefined
@@ -21,13 +22,12 @@ export async function signIn() {
 }
 export async function saveDraft(contract: Contract): Promise<Draft> {
   if (!client) throw new Error('Fabric SQL draft history is not configured.')
-  const user = client.auth.getSession()?.user
-  if (!user) throw new Error('Sign in before saving a draft.')
+  const owner = await draftOwner(client.auth)
   const json = canonicalJson(contract)
   if (json.length > 1000000) throw new Error('Draft exceeds the one-million-character metadata limit.')
   const draft: Draft = {
     id: crypto.randomUUID(), name: contract.name, contractJson: json, contentHash: await fingerprint(contract),
-    createdBy: user.id, createdAt: new Date(),
+    createdBy: owner, createdAt: new Date(),
   }
   await client.data.MasterDataDraft.create(draft)
   const readback = await client.data.MasterDataDraft.findById(draft.id)

@@ -94,6 +94,19 @@ class SparkReleaseTests(unittest.TestCase):
             self.run_release()
         self.assert_no_gold()
 
+    def test_case_collisions_across_sources_block_every_gold_write(self):
+        self.write_source("crm", [("C1", "CRM name")])
+        self.write_source("erp", [("c1", "ERP name")])
+        with self.assertRaisesRegex(ContractError, "case-insensitive business key collisions"):
+            self.run_release()
+        self.assert_no_gold()
+
+    def test_case_collisions_within_one_source_block_every_gold_write(self):
+        self.write_source("crm", [("C1", "CRM name"), ("c1", "Other name")])
+        with self.assertRaisesRegex(ContractError, "case-insensitive business key collisions"):
+            self.run_release()
+        self.assert_no_gold()
+
     def test_drift_duplicate_null_and_required_values_block_every_write(self):
         for rows, schema, error in [
             ([("C1", "Name", "new")], "customer_id string, name string, new_column string", "schema drift"),

@@ -6,6 +6,7 @@ button, a, input, select, textarea { outline-offset: 4px; }
 button { cursor: pointer; }
 button:disabled { opacity: .48; cursor: not-allowed; }
 .mdm { min-height: 100vh; display: flex; font-size: 13px; }
+.mdm-edit-lock { border: 0; padding: 0; margin: 0; min-width: 0; }
 .mdm button { border: 1px solid #dce3e6; border-radius: 7px; color: #36505c; background: white; padding: 9px 13px; display: inline-flex; gap: 7px; align-items: center; justify-content: center; font-weight: 600; font-size: 12px; }
 .mdm button:hover:not(:disabled) { background: #edf4f5; border-color: #9abac1; }
 .mdm button.primary { background: #137e83; border-color: #137e83; color: white; }
