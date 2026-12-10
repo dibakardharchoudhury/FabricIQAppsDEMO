@@ -3,6 +3,7 @@ import { Mountain } from 'lucide-react'
 import { importTerrain } from '../terrainImport'
 import type { ImportedTerrain } from '../terrainModel'
 import { SyntheticRunoffCalculator } from '../components/SyntheticRunoffCalculator'
+import { SyntheticCatchmentDemo } from '../components/SyntheticCatchmentDemo'
 import '../styles/terrain.css'
 
 const TerrainCanvas = lazy(() => import('../components/TerrainCanvas').then(module => ({ default: module.TerrainCanvas })))
@@ -50,9 +51,11 @@ export function TerrainPage() {
     }
   }
   return <div className="v2-domain-page terrain-page">
-    <header className="terrain-heading"><Mountain size={28} /><div><span className="v2-eyebrow">Rasputin terrain</span><h1>Catchment terrain</h1><p>Inspect one pre-generated catchment mesh. No processing service or Fabric source connection is required.</p></div></header>
+    <header className="terrain-heading"><Mountain size={28} /><div><span className="v2-eyebrow">Rasputin terrain and synthetic demonstration</span><h1>Catchment terrain</h1><p>Explore an invented catchment in 3D or inspect a pre-generated Rasputin mesh. No processing service or Fabric source connection is required.</p></div></header>
+    <SyntheticCatchmentDemo />
+    <details className="terrain-instructions"><summary>Standalone daily rainfall-to-runoff calculator</summary><SyntheticRunoffCalculator /></details>
+    <h2>Import a Rasputin reference mesh</h2>
     <p className="terrain-notice">Imported reference data, not live operational data or an inflow forecast. Catchment identity and provenance are supplied by the file author, not verified against Fabric assets. No ontology relationships are inferred.</p>
-    <SyntheticRunoffCalculator />
     <form className="terrain-import" onSubmit={event => void load(event)} ref={form} aria-label="Import catchment terrain">
       <label>Surface mesh (.ply, up to 32 MiB)<input type="file" accept=".ply" onChange={event => { invalidate(); setMesh(event.target.files?.[0]) }} /></label>
       <label>Provenance metadata (.json, up to 16 KiB)<input type="file" accept=".json,application/json" onChange={event => { invalidate(); setMetadata(event.target.files?.[0]) }} /></label>
@@ -91,7 +94,7 @@ export function TerrainPage() {
         </dl>
       </section>
       {terrain.ignoredFaceProperties.length > 0 && <p className="terrain-notice">Additional face properties are not visualized: {terrain.ignoredFaceProperties.join(', ')}. Land-cover codes, fractions and DEM height shares are not interpreted as elevation or operational data.</p>}
-      <Suspense fallback={<p role="status">Loading 3D terrain viewer...</p>}><TerrainCanvas terrain={terrain} onError={renderError} /></Suspense>
+      <Suspense fallback={<p role="status">Loading 3D terrain viewer...</p>}><TerrainCanvas terrain={terrain} name={terrain.manifest.catchmentName} onError={renderError} /></Suspense>
     </>}
     <footer className="terrain-help">Meshes generated with <a href="https://github.com/expertanalytics/rasputin" target="_blank" rel="noreferrer">Rasputin by Expert Analytics (MIT)</a>. Terrain and land-cover data retain their own attribution and licence requirements.</footer>
   </div>

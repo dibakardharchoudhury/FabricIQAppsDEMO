@@ -1,0 +1,103 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import {
+  CATCHMENT_COVERS, catchmentThemeColour, createSyntheticCatchment, simulateCatchment,
+} from '../src/ui-shared/syntheticCatchment.ts'
+import { SyntheticCatchmentDemo } from '../src/ui-shared/components/SyntheticCatchmentDemo.tsx'
+
+const basin = createSyntheticCatchment()
+const close = (actual: number, expected: number, tolerance = 1e-8) =>
+  assert.ok(Math.abs(actual - expected) <= tolerance * Math.max(1, Math.abs(expected)), `${actual} != ${expected}`)
+
+test('constructed mesh is deterministic, has one downhill outlet and no disconnected or cyclic drainage', () => {
+  assert.deepEqual(createSyntheticCatchment().positions, basin.positions)
+  assert.equal(basin.indices.length % 3, 0)
+  for (const index of basin.indices) assert.ok(index < basin.cells.length)
+  assert.equal(basin.boundary[0], basin.boundary.at(-1))
+  const sinks = basin.cells.flatMap((cell, index) => cell.receiver < 0 ? [index] : [])
+  assert.deepEqual(sinks, [basin.outlet])
+  basin.cells.forEach((cell, index) => {
+    assert.ok(cell.areaM2 > 0 && cell.slopeDegrees >= 0 && cell.slopeDegrees <= 90)
+    if (cell.receiver >= 0) assert.ok(basin.cells[cell.receiver].elevation < cell.elevation)
+    let receiver = index
+    let steps = 0
+    while (receiver !== basin.outlet && steps++ < basin.cells.length) receiver = basin.cells[receiver].receiver
+    assert.equal(receiver, basin.outlet)
+    assert.ok(steps < basin.cells.length)
+  })
+  for (const index of basin.streams) {
+    assert.ok(basin.cells[index].receiver >= 0)
+    assert.ok(basin.cells[index].contributingM2 >= basin.cells[index].areaM2)
+  }
+})
+
+test('control areas and cover fractions equal polygon plan area, not sloping terrain area', () => {
+  let twiceArea = 0
+  for (let at = 0; at < basin.boundary.length - 1; at++) {
+    const a = basin.boundary[at] * 3
+    const b = basin.boundary[at + 1] * 3
+    twiceArea += basin.positions[a] * basin.positions[b + 2] - basin.positions[b] * basin.positions[a + 2]
+  }
+  close(basin.areaM2, Math.abs(twiceArea) / 2)
+  close(basin.cells[basin.outlet].contributingM2, basin.areaM2)
+  close(Object.values(basin.coverAreaM2).reduce((sum, area) => sum + area, 0), basin.areaM2)
+  for (const area of Object.values(basin.coverAreaM2)) assert.ok(area > 0)
+})
+
+test('hourly cascade conserves water across storm, dry recession and saturation extremes', () => {
+  for (const [rain, wetness] of [[1, 0.45], [3, 1], [0, 0], [0, 1]]) {
+    const simulation = simulateCatchment(basin, rain, wetness)
+    assert.equal(simulation.frames.length, 73)
+    for (const frame of simulation.frames) {
+      close(frame.rainfallTotalM3 + simulation.initialStorageM3,
+        frame.outletTotalM3 + frame.drainageTotalM3 + frame.soilStorageM3 + frame.routingStorageM3)
+      close(frame.balanceErrorM3, 0, 1e-6)
+      assert.ok(frame.outletFlowM3s >= 0 && frame.routingStorageM3 >= 0)
+      for (let index = 0; index < basin.cells.length; index++) {
+        assert.ok(Number.isFinite(frame.flowM3s[index]) && frame.flowM3s[index] >= 0)
+        assert.ok(frame.soilFraction[index] >= 0 && frame.soilFraction[index] <= 1)
+        assert.ok(frame.runoffMm[index] >= 0 && frame.runoffMm[index] <= frame.rainfallMm + 1e-5)
+      }
+    }
+    close(simulation.frames[72].rainfallTotalM3, 86 * rain * basin.areaM2 / 1000)
+    close(simulation.frames[72].outletTotalM3,
+      simulation.frames.reduce((sum, frame) => sum + frame.outletFlowM3s * 3600, 0))
+    if (rain === 0) {
+      assert.equal(simulation.peakFlowM3s, 0)
+      assert.equal(simulation.frames[72].outletTotalM3, 0)
+    } else {
+      assert.ok(simulation.peakFlowM3s > 0)
+      assert.ok(simulation.frames[72].outletFlowM3s < simulation.peakFlowM3s / 100)
+      close(simulation.peakFlowM3s, simulation.frames[simulation.peakHour].outletFlowM3s)
+    }
+  }
+  const drySoil = simulateCatchment(basin, 1, 0)
+  const wetSoil = simulateCatchment(basin, 1, 1)
+  assert.ok(wetSoil.frames[72].outletTotalM3 > drySoil.frames[72].outletTotalM3)
+})
+
+test('changing scenario leaves earlier frames intact and updates colour encodings and runoff', () => {
+  const normal = simulateCatchment(basin)
+  const before = normal.frames[10].flowM3s.slice()
+  const heavy = simulateCatchment(basin, 3, 0.9)
+  assert.deepEqual(normal.frames[10].flowM3s, before)
+  assert.ok(heavy.peakFlowM3s > normal.peakFlowM3s)
+  const index = basin.cells.findIndex(cell => cell.cover === 'forest')
+  assert.equal(catchmentThemeColour(basin, normal.frames[0], 'cover', index), CATCHMENT_COVERS.forest.colour)
+  assert.notEqual(catchmentThemeColour(basin, normal.frames[0], 'runoff', index),
+    catchmentThemeColour(basin, heavy.frames[9], 'runoff', index))
+  for (const invalid of [-1, 3.01, NaN, Infinity]) assert.throws(() => simulateCatchment(basin, invalid), /rainfall scale/)
+  for (const invalid of [-1, 1.01, NaN, Infinity]) assert.throws(() => simulateCatchment(basin, 1, invalid), /soil saturation/)
+})
+
+test('demo exposes synthetic provenance, time controls, cell inspection and water-balance limitations without uploads', () => {
+  const html = renderToStaticMarkup(createElement(SyntheticCatchmentDemo))
+  for (const text of ['Entirely synthetic', 'not a Rasputin run', 'Simulation hour',
+    'Hourly runoff', 'Soil saturation', 'Inspect synthetic terrain', 'Balance residual',
+    'No snow, glacier melt', 'Play simulation', 'hourly mean outlet flow']) {
+    assert.ok(html.toLowerCase().includes(text.toLowerCase()), `Missing ${text}`)
+  }
+  assert.ok(!html.includes('type="file"'))
+})
