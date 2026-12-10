@@ -12,15 +12,23 @@ function catchmentOverlay(scene: THREE.Scene, catchment: SyntheticCatchment) {
   const geometries: THREE.BufferGeometry[] = []
   const materials: THREE.Material[] = []
   const point = (index: number, lift = 5) => new THREE.Vector3().fromArray(catchment.positions, index * 3).add(new THREE.Vector3(0, lift, 0))
-  const boundaryGeometry = new THREE.BufferGeometry().setFromPoints(catchment.boundary.map(index => point(index)))
+  const boundaryGeometry = new THREE.BufferGeometry()
+  if (catchment.boundaryPositions) {
+    const positions = catchment.boundaryPositions.slice()
+    for (let at = 1; at < positions.length; at += 3) positions[at] += 5
+    boundaryGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+  } else boundaryGeometry.setFromPoints(catchment.boundary.map(index => point(index)))
   const boundaryMaterial = new THREE.LineBasicMaterial({ color: '#ffe49a' })
   scene.add(new THREE.Line(boundaryGeometry, boundaryMaterial))
   const riverGeometry = new THREE.BufferGeometry()
   const riverPositions = new Float32Array(catchment.streams.length * 18)
   riverGeometry.setAttribute('position', new THREE.BufferAttribute(riverPositions, 3))
-  const riverMaterial = new THREE.MeshBasicMaterial({ color: '#46c9ff', side: THREE.DoubleSide })
+  const riverMaterial = new THREE.MeshBasicMaterial({
+    color: '#46c9ff', side: THREE.DoubleSide, depthTest: !catchment.vertexCells,
+  })
   const rivers = new THREE.Mesh(riverGeometry, riverMaterial)
   rivers.frustumCulled = false
+  rivers.renderOrder = 1
   scene.add(rivers)
   const rainGeometry = new THREE.BufferGeometry()
   const rainCells = catchment.cells.flatMap((_, index) => index % 43 === 0 ? [index] : [])
@@ -152,8 +160,8 @@ export function TerrainCanvas({ terrain, name, onError, catchment, view, onPick 
         fit, wireframe: enabled => { material.wireframe = enabled; render() },
         update: next => {
           if (!catchment) return
-          for (let index = 0; index < catchment.cells.length; index++) {
-            colour.set(catchmentThemeColour(catchment, next.frame, next.theme, index))
+          for (let index = 0; index < terrain.positions.length / 3; index++) {
+            colour.set(catchmentThemeColour(catchment, next.frame, next.theme, catchment.vertexCells?.[index] ?? index))
             colour.toArray(colours, index * 3)
           }
           geometry.getAttribute('color').needsUpdate = true
@@ -177,7 +185,7 @@ export function TerrainCanvas({ terrain, name, onError, catchment, view, onPick 
           const vertices = [hit.face.a, hit.face.b, hit.face.c]
           const closest = vertices.reduce((best, index) => new THREE.Vector3().fromArray(terrain.positions, index * 3).distanceToSquared(hit.point)
             < new THREE.Vector3().fromArray(terrain.positions, best * 3).distanceToSquared(hit.point) ? index : best)
-          onPick(closest)
+          onPick(catchment.vertexCells?.[closest] ?? closest)
         }
         canvas.addEventListener('pointerdown', down)
         canvas.addEventListener('pointerup', pick)
@@ -219,9 +227,14 @@ export function TerrainCanvas({ terrain, name, onError, catchment, view, onPick 
     <div className="terrain-toolbar">
       <button type="button" onClick={() => actions.current.fit()}>Reset view</button>
       <label><input type="checkbox" onChange={event => actions.current.wireframe(event.target.checked)} />Wireframe</label>
-      <span>{catchment ? 'Invented local coordinates' : 'North is away from the initial camera'} · vertical scale 1:1</span>
+      <span>{catchment?.vertexCells ? 'Reference UTM terrain · historical NN54 heights'
+        : catchment ? 'Invented local coordinates' : 'North is away from the initial camera'} · vertical scale 1:1</span>
     </div>
     <div className="terrain-stage" ref={host} />
-    <p className="terrain-controls">Drag to orbit · scroll to zoom · right-drag to pan. Focus the canvas and use arrow keys to pan. {catchment ? 'Click a cell to inspect it. Gold: boundary / outlet. Pink: selected cell. Cyan: drainage channels; width increases with routed flow (illustrative, not river width). Rain columns show intensity, not water depth.' : 'Colours show relative elevation, not land cover.'}</p>
+    <p className="terrain-controls">Drag to orbit · scroll to zoom · right-drag to pan. Focus the canvas and use arrow keys to pan. {catchment
+      ? catchment.vertexCells
+        ? 'Click to inspect an aggregated cell. Gold: reference rectangle / assumed destination. Pink: selected cell. Cyan: assumed pathways drawn over terrain for visibility, not surveyed or physically downhill rivers; widths encode simulated flow. Rain columns show intensity, not water depth.'
+        : 'Click a cell to inspect it. Gold: boundary / outlet. Pink: selected cell. Cyan: drainage channels; width increases with routed flow (illustrative, not river width). Rain columns show intensity, not water depth.'
+      : 'Colours show relative elevation, not land cover.'}</p>
   </section>
 }

@@ -2,10 +2,15 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import {
   CATCHMENT_COVERS, catchmentThemeColour, createSyntheticCatchment, simulateCatchment,
+  type CatchmentCell,
 } from '../src/ui-shared/syntheticCatchment.ts'
 import { SyntheticCatchmentDemo } from '../src/ui-shared/components/SyntheticCatchmentDemo.tsx'
+import { parseRasputinPly, parseTerrainManifest } from '../src/ui-shared/terrainModel.ts'
+import { LAUVASTOLVATNET_MODEL_HASH, parseLauvastolvatnetModel } from '../src/ui-shared/lauvastolvatnet.ts'
 
 const basin = createSyntheticCatchment()
 const close = (actual: number, expected: number, tolerance = 1e-8) =>
@@ -43,7 +48,7 @@ test('control areas and cover fractions equal polygon plan area, not sloping ter
   close(basin.areaM2, Math.abs(twiceArea) / 2)
   close(basin.cells[basin.outlet].contributingM2, basin.areaM2)
   close(Object.values(basin.coverAreaM2).reduce((sum, area) => sum + area, 0), basin.areaM2)
-  for (const area of Object.values(basin.coverAreaM2)) assert.ok(area > 0)
+  for (const [cover, area] of Object.entries(basin.coverAreaM2)) assert.ok(cover === 'water' ? area === 0 : area > 0)
 })
 
 test('hourly cascade conserves water across storm, dry recession and saturation extremes', () => {
@@ -100,4 +105,54 @@ test('demo exposes synthetic provenance, time controls, cell inspection and wate
     assert.ok(html.toLowerCase().includes(text.toLowerCase()), `Missing ${text}`)
   }
   assert.ok(!html.includes('type="file"'))
+})
+
+const referenceMesh = readFileSync(new URL('../src/assets/terrain/lauvastolvatnet.ply', import.meta.url))
+const referenceManifest = parseTerrainManifest(readFileSync(new URL('../src/assets/terrain/lauvastolvatnet.json', import.meta.url), 'utf8'))
+const referenceText = readFileSync(new URL('../src/assets/terrain/lauvastolvatnet.model.json', import.meta.url), 'utf8')
+const referenceTerrain = {
+  ...parseRasputinPly(referenceMesh.buffer.slice(referenceMesh.byteOffset, referenceMesh.byteOffset + referenceMesh.byteLength)),
+  manifest: referenceManifest, fileName: 'lauvastolvatnet.ply',
+}
+
+test('Lauvastølvatnet reference and routing assets are hash-bound, area conserving and bounded', () => {
+  assert.equal(createHash('sha256').update(referenceMesh).digest('hex'), referenceManifest.meshSha256)
+  assert.equal(createHash('sha256').update(referenceText).digest('hex'), LAUVASTOLVATNET_MODEL_HASH)
+  const model = parseLauvastolvatnetModel(referenceText, referenceTerrain)
+  assert.equal(referenceTerrain.positions.length / 3, 97_642)
+  assert.equal(model.cells.length, 933)
+  assert.ok(model.vertexCells?.length === 97_642)
+  close(model.areaM2, 139.435458e6, 1e-8)
+  close(Object.values(model.coverAreaM2).reduce((sum, area) => sum + area, 0), model.areaM2)
+  assert.ok(model.coverAreaM2.water > 0)
+  for (const [rain, wetness] of [[1, 0.45], [3, 1], [0, 0]]) {
+    const simulation = simulateCatchment(model, rain, wetness)
+    for (const frame of simulation.frames) close(frame.balanceErrorM3, 0, 1e-5)
+    close(simulation.frames[72].rainfallTotalM3, 86 * rain * model.areaM2 / 1000)
+    assert.ok(rain ? simulation.peakFlowM3s > 0 : simulation.peakFlowM3s === 0)
+  }
+  const html = renderToStaticMarkup(createElement(SyntheticCatchmentDemo, { reference: { terrain: referenceTerrain, catchment: model } }))
+  for (const text of ['Lauvastølvatnet demonstration', 'NOT a delineated', 'can cross real divides',
+    'NN54', 'not a surveyed outlet', 'dominant AR50', 'not exact triangle fractions', 'not calibrated']) {
+    assert.ok(html.includes(text), `Missing reference caveat ${text}`)
+  }
+  assert.ok(!html.includes('Invented terrain, land cover'))
+})
+
+test('reference decoder rejects mismatched geometry, unsafe routing, missing cover and broken water balance', () => {
+  type StoredModel = { meshSha256: string; vertexCells: number[]; positions: number[]; cells: CatchmentCell[]; descending: number[] }
+  const change = (mutate: (model: StoredModel) => void) => {
+    const value: StoredModel = JSON.parse(referenceText)
+    mutate(value)
+    assert.throws(() => parseLauvastolvatnetModel(JSON.stringify(value), referenceTerrain))
+  }
+  change(model => { model.meshSha256 = '0'.repeat(64) })
+  change(model => { model.vertexCells.pop() })
+  change(model => { model.vertexCells[0] = model.cells.length })
+  change(model => { model.positions.pop() })
+  change(model => { model.cells[0].cover = 'unknown' })
+  change(model => { model.cells[0].receiver = 0 })
+  change(model => { model.cells[0].areaM2 = -1 })
+  change(model => { model.cells[0].areaM2 += 100 })
+  change(model => { model.descending[0] = model.descending[1] })
 })

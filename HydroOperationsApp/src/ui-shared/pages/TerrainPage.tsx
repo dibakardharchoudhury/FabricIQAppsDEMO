@@ -4,6 +4,7 @@ import { importTerrain } from '../terrainImport'
 import type { ImportedTerrain } from '../terrainModel'
 import { SyntheticRunoffCalculator } from '../components/SyntheticRunoffCalculator'
 import { SyntheticCatchmentDemo } from '../components/SyntheticCatchmentDemo'
+import { LauvastolvatnetDemo } from '../components/LauvastolvatnetDemo'
 import '../styles/terrain.css'
 
 const TerrainCanvas = lazy(() => import('../components/TerrainCanvas').then(module => ({ default: module.TerrainCanvas })))
@@ -51,8 +52,9 @@ export function TerrainPage() {
     }
   }
   return <div className="v2-domain-page terrain-page">
-    <header className="terrain-heading"><Mountain size={28} /><div><span className="v2-eyebrow">Rasputin terrain and synthetic demonstration</span><h1>Catchment terrain</h1><p>Explore an invented catchment in 3D or inspect a pre-generated Rasputin mesh. No processing service or Fabric source connection is required.</p></div></header>
-    <SyntheticCatchmentDemo />
+    <header className="terrain-heading"><Mountain size={28} /><div><span className="v2-eyebrow">Rasputin terrain and synthetic demonstration</span><h1>Catchment terrain</h1><p>Explore Lauvastølvatnet reference terrain with an assumed simulation, or import a Rasputin mesh. No live Fabric source connection is required.</p></div></header>
+    <LauvastolvatnetDemo />
+    <details className="terrain-instructions"><summary>Original entirely invented Fjell catchment</summary><SyntheticCatchmentDemo /></details>
     <details className="terrain-instructions"><summary>Standalone daily rainfall-to-runoff calculator</summary><SyntheticRunoffCalculator /></details>
     <h2>Import a Rasputin reference mesh</h2>
     <p className="terrain-notice">Imported reference data, not live operational data or an inflow forecast. Catchment identity and provenance are supplied by the file author, not verified against Fabric assets. No ontology relationships are inferred.</p>

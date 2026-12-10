@@ -1,10 +1,13 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useState } from 'react'
 import {
   CATCHMENT_COVERS, CATCHMENT_THEMES, createSyntheticCatchment, simulateCatchment,
   type CatchmentSimulation, type CatchmentTheme,
 } from '../syntheticCatchment'
+import type { ImportedTerrain } from '../terrainModel'
+import type { SyntheticCatchment } from '../syntheticCatchment'
 
 const TerrainCanvas = lazy(() => import('./TerrainCanvas').then(module => ({ default: module.TerrainCanvas })))
+export type ReferenceCatchment = { terrain: ImportedTerrain; catchment: SyntheticCatchment }
 const number = (value: number, digits = 1) => value.toLocaleString(undefined, { maximumFractionDigits: digits })
 const legends: Record<CatchmentTheme, string> = {
   cover: 'Invented land-cover classes. Fractions use horizontal contributing area, not sloping surface area.',
@@ -39,8 +42,9 @@ function CatchmentHydrograph({ simulation, hour }: { simulation: CatchmentSimula
   </div>
 }
 
-export function SyntheticCatchmentDemo() {
-  const catchment = useMemo(() => createSyntheticCatchment(), [])
+export function SyntheticCatchmentDemo({ reference }: { reference?: ReferenceCatchment } = {}) {
+  const headingId = useId()
+  const catchment = useMemo(() => reference?.catchment ?? createSyntheticCatchment(), [reference])
   const [rainfallScale, setRainfallScale] = useState(1)
   const [wetness, setWetness] = useState(0.45)
   const [hour, setHour] = useState(10)
@@ -70,22 +74,24 @@ export function SyntheticCatchmentDemo() {
   }
   const examples = [
     { index: catchment.outlet, label: 'Outlet' },
-    ...Object.entries(CATCHMENT_COVERS).map(([cover, definition]) => ({
+    ...Object.entries(CATCHMENT_COVERS).filter(([cover]) => catchment.cells.some(cell => cell.cover === cover)).map(([cover, definition]) => ({
       index: catchment.cells.findIndex(entry => entry.cover === cover && entry.receiver >= 0),
       label: `${definition.label} example`,
     })),
   ]
-  return <section className="catchment-demo terrain-metadata" aria-labelledby="catchment-demo-heading">
+  return <section className="catchment-demo terrain-metadata" aria-labelledby={headingId}>
     <header>
-      <span className="v2-eyebrow">Entirely synthetic · no real location or live sources</span>
-      <h2 id="catchment-demo-heading">Simulated Fjell catchment</h2>
-      <p className="terrain-notice">Invented terrain, land cover, rainfall and hydrological parameters. Generated in this browser, not a Rasputin run, DEM-derived catchment, calibrated model or operational forecast. Nothing is linked to Fabric assets or saved.</p>
+      <span className="v2-eyebrow">{reference ? 'Historical reference terrain · assumed drainage · synthetic water simulation' : 'Entirely synthetic · no real location or live sources'}</span>
+      <h2 id={headingId}>{reference ? 'Lauvastølvatnet demonstration' : 'Simulated Fjell catchment'}</h2>
+      <p className="terrain-notice">{reference
+        ? 'Real historical terrain over a 139.44 km² rectangular extract, NOT a delineated Lauvastølvatnet catchment. The entire rectangle is an explicitly assumed demonstration contributing area. Routing, rainfall, soil properties and discharge are synthetic, not calibrated or operational. The gold destination is an assumed point inside lake 1885, not a surveyed outlet. No Fabric asset relationships or live sources are used.'
+        : 'Invented terrain, land cover, rainfall and hydrological parameters. Generated in this browser, not a Rasputin run, DEM-derived catchment, calibrated model or operational forecast. Nothing is linked to Fabric assets or saved.'}</p>
     </header>
     <dl className="catchment-summary">
-      <div><dt>Horizontal catchment area</dt><dd>{number(catchment.areaM2 / 1e6, 2)} km²</dd></div>
-      <div><dt>Local elevation range</dt><dd>{number(catchment.bounds.min[2], 0)}–{number(catchment.bounds.max[2], 0)} m</dd></div>
+      <div><dt>{reference ? 'Assumed rectangle contributing area' : 'Horizontal catchment area'}</dt><dd>{number(catchment.areaM2 / 1e6, 2)} km²</dd></div>
+      <div><dt>{reference ? 'Historical terrain elevation (NN54)' : 'Local elevation range'}</dt><dd>{number(catchment.bounds.min[2], 0)}–{number(catchment.bounds.max[2], 0)} m</dd></div>
       <div><dt>Maximum hourly outlet flow</dt><dd>{number(simulation.peakFlowM3s, 2)} m³/s · hour {simulation.peakHour}</dd></div>
-      <div><dt>Drainage</dt><dd>One constructed outlet · {catchment.cells.length.toLocaleString()} terrain cells</dd></div>
+      <div><dt>{reference ? 'Assumed routing' : 'Drainage'}</dt><dd>One {reference ? 'assumed destination' : 'constructed outlet'} · {catchment.cells.length.toLocaleString()} {reference ? 'aggregated control' : 'terrain'} cells</dd></div>
     </dl>
     <div className="catchment-scenario">
       <label>Rainfall multiplier: {number(rainfallScale, 2)}×
@@ -98,13 +104,19 @@ export function SyntheticCatchmentDemo() {
       </label>
       <button type="button" onClick={reset}>Reset catchment simulation</button>
     </div>
-    <p className="terrain-help">A spatially uniform, invented 24-hour storm (86 mm at 1×), followed by 48 dry hours. Steepest descending mesh edges route water to the outlet; there are no inferred real-world rivers.</p>
+    <p className="terrain-help">A spatially uniform, invented 24-hour storm (86 mm at 1×), followed by 48 dry hours. {reference
+      ? 'Assumed shortest-path routing connects 400 m aggregated control areas to the lake destination. It can cross real divides and rise uphill; it does not identify natural drainage, NVE rivers, regulated transfers or tunnels.'
+      : 'Steepest descending mesh edges route water to the outlet; there are no inferred real-world rivers.'}</p>
     <div className="catchment-theme-controls" role="group" aria-label="Synthetic terrain colour theme">
       {CATCHMENT_THEMES.map(entry => <button key={entry.id} type="button" aria-pressed={theme === entry.id}
         onClick={() => setTheme(entry.id)}>{entry.label}</button>)}
       <label><input type="checkbox" checked={showRain} onChange={event => setShowRain(event.target.checked)} />Show rainfall columns</label>
     </div>
-    <p className="terrain-help" aria-live="polite">{legends[theme]}</p>
+    <p className="terrain-help" aria-live="polite">{reference && theme === 'cover'
+      ? 'Simplified dominant AR50 groups per 400 m control area, not exact triangle fractions. Water includes all mapped water in the rectangle; agriculture maps to grassland and developed areas to the low-storage rock group for this demonstration.'
+      : reference && theme === 'elevation' ? 'Dark green to light ochre: low to high aggregated control-area elevation in historical NN54, not NN2000.'
+        : reference && theme === 'slope' ? 'Yellow: 0°. Red: 60° or steeper. Area-weighted mean of source triangle slopes per control area.'
+        : legends[theme]}</p>
     <div className="catchment-cover-legend" aria-label="Synthetic land cover composition">
       {Object.entries(CATCHMENT_COVERS).map(([key, definition]) => <span key={key}>
         <i style={{ background: definition.colour }} />{definition.label}: {number(catchment.coverAreaM2[key as keyof typeof CATCHMENT_COVERS] / catchment.areaM2 * 100)}%
@@ -114,7 +126,8 @@ export function SyntheticCatchmentDemo() {
       setError(undefined); setViewerRevision(previous => previous + 1)
     }}>Retry synthetic viewer</button></div>
       : <Suspense fallback={<p role="status">Building synthetic 3D catchment...</p>}>
-        <TerrainCanvas key={viewerRevision} terrain={catchment} name="Synthetic Fjell catchment (invented)"
+        <TerrainCanvas key={viewerRevision} terrain={reference?.terrain ?? catchment}
+          name={reference ? 'Lauvastølvatnet historical terrain with assumed drainage simulation' : 'Synthetic Fjell catchment (invented)'}
           catchment={catchment} view={view} onPick={setSelectedCell} onError={renderError} />
       </Suspense>}
     <div className="catchment-time-controls">
@@ -141,7 +154,7 @@ export function SyntheticCatchmentDemo() {
             && <option value={selectedCell}>Picked cell {selectedCell + 1}</option>}
         </select>
       </label>
-      <p>Click the 3D surface or choose an example above. Pink marks the selected cell; the gold sphere marks the outlet.</p>
+      <p>Click the 3D surface or choose an example above. Pink marks the selected cell; the gold sphere marks {reference ? 'the assumed destination, not a surveyed outlet' : 'the outlet'}.</p>
       <dl className="catchment-summary">
         <div><dt>Cell {selectedCell + 1} · {CATCHMENT_COVERS[cell.cover].label}</dt><dd>{number(cell.elevation)} m · slope {number(cell.slopeDegrees)}°</dd></div>
         <div><dt>Upstream contributing area</dt><dd>{number(cell.contributingM2 / 1e6, 3)} km²</dd></div>
@@ -152,12 +165,14 @@ export function SyntheticCatchmentDemo() {
     <details className="catchment-assumptions">
       <summary>Simulation assumptions and water balance</summary>
       <p>Rainfall splits into immediate runoff and an assumed soil store. Excess soil water also becomes runoff.
-        Forest/grass/wetland/rock storage capacities are 85/55/25/6 mm, with bypass fractions 8/15/25/70%.
+        Forest/grass/wetland/rock/water storage capacities are 85/55/25/6/1 mm, with bypass fractions 8/15/25/70/100%.
         Each hour 1.5% of the retained soil water leaves as deep drainage. A simple linear-reservoir cascade
-        routes generated runoff downhill with assumed travel times (not calibrated river hydraulics).</p>
+        routes generated runoff {reference ? 'along assumed pathways, regardless of terrain gradient,' : 'downhill'} with assumed travel times (not calibrated river hydraulics).
+        Water cells are not lake-level or reservoir-operation models.</p>
       <p>No snow, glacier melt, evaporation, groundwater return, reservoirs, diversions or water-level simulation.
         Channel widths and rainfall columns are visual encodings, not measured physical dimensions.
-        Cells are vertex-centred control areas allocated from adjacent triangles. There are no real dates or geographic coordinates.</p>
+        {reference ? 'Control areas aggregate horizontal source-triangle shares onto a 400 m grid. Cell heights and slopes are area-weighted; the marker lies at a representative mesh vertex, not the control-area mean elevation.'
+          : 'Cells are vertex-centred control areas allocated from adjacent triangles. There are no real dates or geographic coordinates.'}</p>
       <dl className="catchment-summary">
         <div><dt>Cumulative rainfall input</dt><dd>{number(frame.rainfallTotalM3, 0)} m³</dd></div>
         <div><dt>Change in soil storage since hour 0</dt><dd>{number(frame.soilStorageM3 - simulation.initialStorageM3, 0)} m³</dd></div>
@@ -167,5 +182,16 @@ export function SyntheticCatchmentDemo() {
       <p>Rainfall = outlet volume + change in soil storage + routing storage + deep drainage (before display rounding).
         A dry scenario can lose initial soil water to deep drainage without generating river flow.</p>
     </details>
+    {reference && <details className="catchment-assumptions">
+      <summary>Lauvastølvatnet source provenance and limitations</summary>
+      <p>{reference.terrain.manifest.source}</p>
+      <p>{reference.terrain.manifest.attribution}</p>
+      <p>{reference.terrain.manifest.verticalDatum}. Mesh SHA-256: <code>{reference.terrain.manifest.meshSha256}</code>.</p>
+      <p>5 m mesh tolerance describes fit to historical DTM10, not surveyed or shoreline accuracy.
+        The PLY retains EPSG:3045 in its header; coordinates were verified equivalent to EPSG:25833 in always-XY metre representation.
+        AR50 grouping uses dominant face codes and whole control areas, not exact class-fraction areas.
+        No bathymetry, observed lake levels, real rainfall, discharge or engineered transfers are supplied.
+        This static reference dataset is separate from runtime Fabric sources; loaded analytical arrays remain only in page memory.</p>
+    </details>}
   </section>
 }

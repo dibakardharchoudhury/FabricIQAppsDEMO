@@ -5,6 +5,7 @@ export const CATCHMENT_COVERS = {
   grass: { label: 'Grassland', colour: '#a5b86b', capacityMm: 55, bypass: 0.15 },
   wetland: { label: 'Wetland', colour: '#467f91', capacityMm: 25, bypass: 0.25 },
   rock: { label: 'Bare rock', colour: '#a69a92', capacityMm: 6, bypass: 0.7 },
+  water: { label: 'Water', colour: '#57b7de', capacityMm: 1, bypass: 1 },
 } as const
 export type CatchmentCover = keyof typeof CATCHMENT_COVERS
 export type CatchmentTheme = 'cover' | 'elevation' | 'slope' | 'runoff' | 'soil'
@@ -25,6 +26,8 @@ export type SyntheticCatchment = TerrainMesh & {
   outlet: number
   areaM2: number
   coverAreaM2: Record<CatchmentCover, number>
+  vertexCells?: Uint32Array
+  boundaryPositions?: Float32Array
 }
 export type CatchmentFrame = {
   hour: number; rainfallMm: number; rainfallTotalM3: number
@@ -112,7 +115,7 @@ export function createSyntheticCatchment(): SyntheticCatchment {
   }
   const sinks = cells.flatMap((cell, index) => cell.receiver < 0 ? [index] : [])
   if (sinks.length !== 1) throw new Error('Synthetic terrain must drain to exactly one outlet.')
-  const coverAreaM2 = { forest: 0, grass: 0, wetland: 0, rock: 0 }
+  const coverAreaM2 = { forest: 0, grass: 0, wetland: 0, rock: 0, water: 0 }
   for (const cell of cells) coverAreaM2[cell.cover] += cell.areaM2
   const areaM2 = cells.reduce((sum, cell) => sum + cell.areaM2, 0)
   const boundary = [
