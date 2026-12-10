@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "catchmentName": "Lauvastølvatnet reference rectangle with assumed demonstration drainage",
+  "crs": "EPSG:25833",
+  "elevationUnit": "m",
+  "verticalDatum": "NN54, per historical Kartverket DTM10 metadata; not NN2000",
+  "source": "Kartverket historical 2013-based DTM10 tile 6600_3_10m_z33.tif; NIBIO Suldal AR50 2025 export; NVE Innsjodatabasen and ELVIS. Rasputin revision 018adeb09b24e9211f1661945a6857bdb1e4008d. Rectangular reference area, not a delineated catchment. Eight AR50 polygons repaired. 407 filled-flag triangles cover 0.1048252 km²; actual nearest-class gap filling covers 0.0329228 km². No bathymetry or verified hydrological routing.",
+  "attribution": "Modified terrain extract © Kartverket, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Modified AR50 and hydrography © NIBIO and NVE, NLOD 1.0 (https://data.norge.no/nlod/en/1.0). Spatial selection, coordinate representation, geometry repair and mesh generation performed. Not an official product; no endorsement.",
+  "generatedAt": "2026-12-09T11:03:48.870Z",
+  "meshSha256": "3dd51b37ccbc7f46ca067b1cfd166705a8634d5c0d0c536c33b5ff8f2cc0da05",
+  "toleranceMetres": 5,
+  "coordinateReferenceNote": "PLY header retains EPSG:3045; all coordinates verified unchanged in the EPSG:25833 always-XY easting/northing representation. Historic NN54 heights retained.",
+  "sourceUrls": [
+    "https://kartkatalog.geonorge.no/api/getdata/dddbb667-1303-4ac5-8640-7ec04c0e3918",
+    "https://kart8.nibio.no/uttak_Download/ar50/1134_25832_ar50_gml.zip",
+    "https://kart.nve.no/enterprise/rest/services/Innsjodatabase2/MapServer/5",
+    "https://kart.nve.no/enterprise/rest/services/Elvenett1/MapServer/2"
+  ]
+}

@@ -879,6 +879,15 @@ The engine detects capacity/target drift and backs up only `rayfin/.env`,
 origins from stale configuration.** Capacity must be active; resizing, reassignment
 or resume requires explicit approval.
 
+Fabric can also return a regional AppBackend endpoint without a capacity ID in its
+URL. The engine accepts it only when the tenant/workspace/AppBackend path matches,
+the workspace still reports the selected capacity, and authenticated live
+`BaaSEndpoint` readback matches both saved URLs. It never constructs a replacement
+endpoint or skips browser-equivalent CORS/POST readiness checks.
+Hosted source discovery performs the same exact endpoint readback. A regional
+AppBackend origin is not reused as a native Data Agent workload origin; the
+native client resolves its separate workload route through authenticated Fabric discovery.
+
 ## Faster deployment and a simpler operator path
 
 ### One normal deployment action; app publication last

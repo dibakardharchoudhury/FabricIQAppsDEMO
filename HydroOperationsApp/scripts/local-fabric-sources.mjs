@@ -879,6 +879,13 @@ export async function readStationPower(metadata, args, token, fetcher = fetch) {
     semantics: STATION_POWER_SEMANTICS, read_completed_at_utc: reading.read_completed_at_utc }
 }
 
+function regionalAppBackendEndpoint(api, config) {
+  const path = `/v1/tenants/${config.tenant_id}/workspaces/${config.workspace_id}/appbackends/${config.appbackend_id}/BaaSService`
+  return api.protocol === 'https:' && !api.username && !api.password && !api.port && !api.search && !api.hash
+    && /^[a-z][a-z0-9-]*\.pbidedicated\.windows\.net$/.test(api.hostname)
+    && api.pathname.replace(/\/$/, '').toLowerCase() === path.toLowerCase()
+}
+
 export function runtimeConfiguration(input) {
   const keys = ['tenant_id', 'workspace_id', 'ontology_id', 'eventhouse_id', 'database_id', 'lakehouse_id', 'appbackend_id', 'operational_sql_database_id', 'api_url', 'publishable_key']
   if (!input || typeof input !== 'object' || Array.isArray(input)
@@ -892,8 +899,9 @@ export function runtimeConfiguration(input) {
   try { api = new URL(input.api_url) }
   catch { throw new Error('Explicit runtime AppBackend endpoint is invalid.') }
   if (api.protocol !== 'https:' || api.username || api.password || api.port || api.search || api.hash
-    || !/^[0-9a-f]{32}\.pbidedicated\.windows\.net$/.test(api.hostname)) {
-    throw new Error('Explicit runtime AppBackend endpoint is not a capacity endpoint.')
+    || !(/^[0-9a-f]{32}\.pbidedicated\.windows\.net$/.test(api.hostname)
+      || regionalAppBackendEndpoint(api, input))) {
+    throw new Error('Explicit runtime AppBackend endpoint is not a selected Fabric endpoint.')
   }
   const config = Object.fromEntries(keys.map(key => [key, input[key]]))
   return { ...config, configuration_digest: createHash('sha256').update(JSON.stringify(config)).digest('hex') }
@@ -966,9 +974,19 @@ export async function discover(config, token, fetcher = fetch) {
   if (!guid.test(workspace.capacityId ?? '')) throw new Error('Workspace has no verified capacity.')
   const api = new URL(config.api_url)
   const path = `/webapi/capacities/${workspace.capacityId}/workloads/baas/baasservice/automatic/v1/workspaces/${config.workspace_id}/appbackends/${config.appbackend_id}`
-  if (api.protocol !== 'https:' || api.username || api.password || api.search || api.hash
-    || api.hostname !== `${workspace.capacityId.replaceAll('-', '')}.pbidedicated.windows.net`.toLowerCase()
-    || api.pathname.replace(/\/$/, '').toLowerCase() !== path.toLowerCase()) {
+  const capacityEndpoint = api.protocol === 'https:' && !api.username && !api.password && !api.port
+    && !api.search && !api.hash
+    && api.hostname === `${workspace.capacityId.replaceAll('-', '')}.pbidedicated.windows.net`.toLowerCase()
+    && api.pathname.replace(/\/$/, '').toLowerCase() === path.toLowerCase()
+  let verifiedRegionalEndpoint = false
+  if (!capacityEndpoint && regionalAppBackendEndpoint(api, config)) {
+    const properties = await requestJson(
+      `${base}/appBackends/${config.appbackend_id}/__private/extended-properties`, token, undefined, fetcher)
+    const endpoint = properties.extendedProperties?.BaaSEndpoint
+    verifiedRegionalEndpoint = typeof endpoint === 'string'
+      && endpoint.replace(/\/$/, '') === config.api_url.replace(/\/$/, '')
+  }
+  if (!capacityEndpoint && !verifiedRegionalEndpoint) {
     throw new Error('Saved AppBackend endpoint does not match the live workspace capacity; use the canonical deployer.')
   }
   const cluster = new URL(database.properties.queryServiceUri)
@@ -981,7 +999,7 @@ export async function discover(config, token, fetcher = fetch) {
   return {
     source: { tenant_id: config.tenant_id, workspace_id: config.workspace_id,
       ontology_id: config.ontology_id, generation: 2, configuration_digest: config.configuration_digest },
-    cluster: cluster.origin, database: database.displayName, workload_origin: api.origin,
+    cluster: cluster.origin, database: database.displayName, workload_origin: capacityEndpoint ? api.origin : null,
   }
 }
 

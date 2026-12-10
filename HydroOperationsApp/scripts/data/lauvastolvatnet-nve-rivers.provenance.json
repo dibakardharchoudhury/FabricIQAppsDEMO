@@ -1,0 +1,23 @@
+{
+  "source": "NVE ELVIS elvenett",
+  "url": "https://kart.nve.no/enterprise/rest/services/Elvenett1/MapServer/2",
+  "documentation": "https://www.nve.no/kart/kartdata/vassdragsdata/elvenettverk-elvis/",
+  "licence": "NLOD 1.0, https://data.norge.no/nlod/no/1.0",
+  "attribution": "Contains Norwegian public data made available by Norges vassdrags- og energidirektorat (NVE), stored as GeoPackage by Rasputin. NVE accepts no liability for damage or injuries due to errors in data and incorrect use of data.",
+  "fetched": "2026-12-09",
+  "sha256": "1426c1c32eb2227126171a7e2cc842fa4049043384f7d2609f69936c94ec5d1b",
+  "crs": "EPSG:25833",
+  "positionErrorMetres": 50,
+  "featureCount": 2001,
+  "liveObjectIdAudit": {
+    "date": "2026-12-10",
+    "queryEnvelopeEPSG4326": [6.60, 59.45, 6.80, 59.56],
+    "cachedIds": 2001,
+    "liveIds": 2001,
+    "missingIds": 0,
+    "extraIds": 0,
+    "exceededTransferLimit": false,
+    "scope": "Object-ID completeness only; not a new geometry download."
+  },
+  "processing": "Preserve coordinate order. Join only endpoints rounded to 1 mm; reject branching downstream ambiguity and cycles. Require one lake-1885 network exit with downstream historical-DEM fall exceeding 10 m. Exclude out-of-mesh reaches, endpoint rises exceeding 10 m and all upstream paths depending on them. Endpoint drops <=10 m are not independently direction-resolved by the DEM. Partial hillslope response areas follow strictly descending mesh edges until within 50 m of their nearest NVE reach. Flat terrain and uncaptured paths are excluded. This is not a delineated catchment or calibrated hydraulic model."
+}
