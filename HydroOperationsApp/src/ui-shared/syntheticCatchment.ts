@@ -26,8 +26,14 @@ export type SyntheticCatchment = TerrainMesh & {
   outlet: number
   areaM2: number
   coverAreaM2: Record<CatchmentCover, number>
-  vertexCells?: Uint32Array
+  vertexCells?: Int32Array
   boundaryPositions?: Float32Array
+  riverNetwork?: {
+    sourceSha256: string; sourceReaches: number; connectedReaches: number; terrainDirectionChecks: number
+    referenceAreaM2: number; excludedAreaM2: number; captureMetres: number
+    rejected: { outsideTerrain: number; uphillOver10m: number }
+    reaches: { cell: number; objectId: number; reachId: string; kind: string; positions: Float32Array; dropM: number }[]
+  }
 }
 export type CatchmentFrame = {
   hour: number; rainfallMm: number; rainfallTotalM3: number

@@ -21,17 +21,32 @@ function catchmentOverlay(scene: THREE.Scene, catchment: SyntheticCatchment) {
   const boundaryMaterial = new THREE.LineBasicMaterial({ color: '#ffe49a' })
   scene.add(new THREE.Line(boundaryGeometry, boundaryMaterial))
   const riverGeometry = new THREE.BufferGeometry()
-  const riverPositions = new Float32Array(catchment.streams.length * 18)
+  const riverSegments = catchment.riverNetwork
+    ? catchment.riverNetwork.reaches.flatMap(reach => Array.from({ length: reach.positions.length / 3 - 1 }, (_, index) => ({
+      cell: reach.cell, from: new THREE.Vector3().fromArray(reach.positions, index * 3).add(new THREE.Vector3(0, 6, 0)),
+      to: new THREE.Vector3().fromArray(reach.positions, (index + 1) * 3).add(new THREE.Vector3(0, 6, 0)),
+      colour: reach.kind === 'ElvelinjeFiktiv' ? '#da86f2' : reach.kind === 'InnsjøMidtlinje' ? '#5d8afa' : '#46c9ff',
+    })))
+    : catchment.streams.map(index => ({
+      cell: index, from: point(index, 6), to: point(catchment.cells[index].receiver, 6), colour: '#46c9ff',
+    }))
+  const riverPositions = new Float32Array(riverSegments.length * 18)
+  const riverColours = new Float32Array(riverPositions.length)
+  riverSegments.forEach((segment, at) => {
+    const colour = new THREE.Color(segment.colour)
+    for (let vertex = 0; vertex < 6; vertex++) colour.toArray(riverColours, at * 18 + vertex * 3)
+  })
   riverGeometry.setAttribute('position', new THREE.BufferAttribute(riverPositions, 3))
+  riverGeometry.setAttribute('color', new THREE.BufferAttribute(riverColours, 3))
   const riverMaterial = new THREE.MeshBasicMaterial({
-    color: '#46c9ff', side: THREE.DoubleSide, depthTest: !catchment.vertexCells,
+    vertexColors: true, side: THREE.DoubleSide, depthTest: !catchment.vertexCells,
   })
   const rivers = new THREE.Mesh(riverGeometry, riverMaterial)
   rivers.frustumCulled = false
   rivers.renderOrder = 1
   scene.add(rivers)
   const rainGeometry = new THREE.BufferGeometry()
-  const rainCells = catchment.cells.flatMap((_, index) => index % 43 === 0 ? [index] : [])
+  const rainCells = catchment.cells.flatMap((cell, index) => cell.areaM2 > 0 && index % 43 === 0 ? [index] : [])
   const rainPositions = new Float32Array(rainCells.length * 6)
   rainGeometry.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3))
   const rainMaterial = new THREE.LineBasicMaterial({ color: '#91d9ff', transparent: true, opacity: 0.6 })
@@ -51,16 +66,15 @@ function catchmentOverlay(scene: THREE.Scene, catchment: SyntheticCatchment) {
   materials.push(boundaryMaterial, riverMaterial, rainMaterial, outletMaterial, selectedMaterial)
   return {
     update(view: CatchmentView) {
-      catchment.streams.forEach((index, at) => {
-        const from = point(index, 6)
-        const to = point(catchment.cells[index].receiver, 6)
-        const width = 4 + Math.min(1, Math.log1p(view.frame.flowM3s[index]) / Math.log1p(100)) * 30
-        const side = new THREE.Vector3(to.z - from.z, 0, from.x - to.x).normalize().multiplyScalar(width)
-        const vertices = [
-          from.clone().add(side), from.clone().sub(side), to.clone().add(side),
-          from.clone().sub(side), to.clone().sub(side), to.clone().add(side),
-        ]
-        vertices.forEach((vertex, offset) => vertex.toArray(riverPositions, at * 18 + offset * 3))
+      riverSegments.forEach(({ cell, from, to }, at) => {
+        const width = 4 + Math.min(1, Math.log1p(view.frame.flowM3s[cell]) / Math.log1p(100)) * 30
+        const length = Math.hypot(to.z - from.z, from.x - to.x) || 1
+        const dx = (to.z - from.z) / length * width
+        const dz = (from.x - to.x) / length * width
+        riverPositions.set([
+          from.x + dx, from.y, from.z + dz, from.x - dx, from.y, from.z - dz, to.x + dx, to.y, to.z + dz,
+          from.x - dx, from.y, from.z - dz, to.x - dx, to.y, to.z - dz, to.x + dx, to.y, to.z + dz,
+        ], at * 18)
       })
       riverGeometry.getAttribute('position').needsUpdate = true
       rain.visible = view.showRain && view.frame.rainfallMm > 0
@@ -161,7 +175,8 @@ export function TerrainCanvas({ terrain, name, onError, catchment, view, onPick 
         update: next => {
           if (!catchment) return
           for (let index = 0; index < terrain.positions.length / 3; index++) {
-            colour.set(catchmentThemeColour(catchment, next.frame, next.theme, catchment.vertexCells?.[index] ?? index))
+            const cell = catchment.vertexCells?.[index] ?? index
+            colour.set(cell < 0 ? '#78828b' : catchmentThemeColour(catchment, next.frame, next.theme, cell))
             colour.toArray(colours, index * 3)
           }
           geometry.getAttribute('color').needsUpdate = true
@@ -185,7 +200,8 @@ export function TerrainCanvas({ terrain, name, onError, catchment, view, onPick 
           const vertices = [hit.face.a, hit.face.b, hit.face.c]
           const closest = vertices.reduce((best, index) => new THREE.Vector3().fromArray(terrain.positions, index * 3).distanceToSquared(hit.point)
             < new THREE.Vector3().fromArray(terrain.positions, best * 3).distanceToSquared(hit.point) ? index : best)
-          onPick(catchment.vertexCells?.[closest] ?? closest)
+          const cell = catchment.vertexCells?.[closest] ?? closest
+          if (cell >= 0) onPick(cell)
         }
         canvas.addEventListener('pointerdown', down)
         canvas.addEventListener('pointerup', pick)
@@ -233,7 +249,7 @@ export function TerrainCanvas({ terrain, name, onError, catchment, view, onPick 
     <div className="terrain-stage" ref={host} />
     <p className="terrain-controls">Drag to orbit · scroll to zoom · right-drag to pan. Focus the canvas and use arrow keys to pan. {catchment
       ? catchment.vertexCells
-        ? 'Click to inspect an aggregated cell. Gold: reference rectangle / assumed destination. Pink: selected cell. Cyan: assumed pathways drawn over terrain for visibility, not surveyed or physically downhill rivers; widths encode simulated flow. Rain columns show intensity, not water depth.'
+        ? 'Click coloured terrain to inspect a modeled response area. Grey: excluded/unresolved terrain. Gold: reference rectangle / NVE lake-network exit. Pink: selection. Cyan: NVE rivers/streams. Blue: NVE lake centerlines. Purple: NVE fictitious links. Source lines are draped over historical terrain and drawn above it for visibility; widths encode synthetic routed flow, not river width. Rain columns show intensity, not water depth.'
         : 'Click a cell to inspect it. Gold: boundary / outlet. Pink: selected cell. Cyan: drainage channels; width increases with routed flow (illustrative, not river width). Rain columns show intensity, not water depth.'
       : 'Colours show relative elevation, not land cover.'}</p>
   </section>

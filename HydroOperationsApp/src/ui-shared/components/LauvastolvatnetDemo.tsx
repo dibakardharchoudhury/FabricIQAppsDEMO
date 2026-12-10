@@ -46,6 +46,6 @@ export function LauvastolvatnetDemo() {
     <h2>Lauvastølvatnet could not be loaded</h2><p>{error}</p>
     <button type="button" onClick={() => { setError(undefined); setReference(undefined); setRevision(value => value + 1) }}>Retry reference terrain</button>
   </section>
-  if (!reference) return <section className="terrain-metadata" role="status">Loading and verifying Lauvastølvatnet reference terrain and assumed simulation model...</section>
+  if (!reference) return <section className="terrain-metadata" role="status">Loading and verifying Lauvastølvatnet reference terrain and NVE routing model...</section>
   return <SyntheticCatchmentDemo reference={reference} />
 }

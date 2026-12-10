@@ -57,6 +57,8 @@ export function SyntheticCatchmentDemo({ reference }: { reference?: ReferenceCat
   const simulation = useMemo(() => simulateCatchment(catchment, rainfallScale, wetness), [catchment, rainfallScale, wetness])
   const frame = simulation.frames[hour]
   const cell = catchment.cells[selectedCell]
+  const network = catchment.riverNetwork
+  const selectedReach = network?.reaches.find(reach => reach.cell === selectedCell)
   const view = useMemo(() => ({ frame, theme, showRain, selectedCell }), [frame, theme, showRain, selectedCell])
   const renderError = useCallback((message: string) => { setError(message); setPlaying(false) }, [])
   useEffect(() => {
@@ -74,24 +76,26 @@ export function SyntheticCatchmentDemo({ reference }: { reference?: ReferenceCat
   }
   const examples = [
     { index: catchment.outlet, label: 'Outlet' },
-    ...Object.entries(CATCHMENT_COVERS).filter(([cover]) => catchment.cells.some(cell => cell.cover === cover)).map(([cover, definition]) => ({
-      index: catchment.cells.findIndex(entry => entry.cover === cover && entry.receiver >= 0),
+    ...Object.entries(CATCHMENT_COVERS).filter(([cover]) => catchment.cells.some(cell => cell.cover === cover && cell.areaM2 > 0)).map(([cover, definition]) => ({
+      index: catchment.cells.findIndex(entry => entry.cover === cover && entry.receiver >= 0 && entry.areaM2 > 0),
       label: `${definition.label} example`,
     })),
   ]
   return <section className="catchment-demo terrain-metadata" aria-labelledby={headingId}>
     <header>
-      <span className="v2-eyebrow">{reference ? 'Historical reference terrain · assumed drainage · synthetic water simulation' : 'Entirely synthetic · no real location or live sources'}</span>
+      <span className="v2-eyebrow">{reference ? 'Historical reference terrain · NVE river routing · synthetic water simulation' : 'Entirely synthetic · no real location or live sources'}</span>
       <h2 id={headingId}>{reference ? 'Lauvastølvatnet demonstration' : 'Simulated Fjell catchment'}</h2>
       <p className="terrain-notice">{reference
-        ? 'Real historical terrain over a 139.44 km² rectangular extract, NOT a delineated Lauvastølvatnet catchment. The entire rectangle is an explicitly assumed demonstration contributing area. Routing, rainfall, soil properties and discharge are synthetic, not calibrated or operational. The gold destination is an assumed point inside lake 1885, not a surveyed outlet. No Fabric asset relationships or live sources are used.'
+        ? 'Real historical terrain over a 139.44 km² rectangular extract, NOT a delineated Lauvastølvatnet catchment. Routing follows connected NVE ELVIS source polylines to the mapped lake-1885 network exit, not an invented path to the lake centre. Only partial terrain response areas captured by this network contribute. Rainfall, soil properties, hillslope capture and travel times remain synthetic, not calibrated or operational. No Fabric asset relationships or live sources are used.'
         : 'Invented terrain, land cover, rainfall and hydrological parameters. Generated in this browser, not a Rasputin run, DEM-derived catchment, calibrated model or operational forecast. Nothing is linked to Fabric assets or saved.'}</p>
     </header>
     <dl className="catchment-summary">
-      <div><dt>{reference ? 'Assumed rectangle contributing area' : 'Horizontal catchment area'}</dt><dd>{number(catchment.areaM2 / 1e6, 2)} km²</dd></div>
+      <div><dt>{reference ? 'Partial modeled response area' : 'Horizontal catchment area'}</dt><dd>{number(catchment.areaM2 / 1e6, 2)} km²</dd></div>
       <div><dt>{reference ? 'Historical terrain elevation (NN54)' : 'Local elevation range'}</dt><dd>{number(catchment.bounds.min[2], 0)}–{number(catchment.bounds.max[2], 0)} m</dd></div>
       <div><dt>Maximum hourly outlet flow</dt><dd>{number(simulation.peakFlowM3s, 2)} m³/s · hour {simulation.peakHour}</dd></div>
-      <div><dt>{reference ? 'Assumed routing' : 'Drainage'}</dt><dd>One {reference ? 'assumed destination' : 'constructed outlet'} · {catchment.cells.length.toLocaleString()} {reference ? 'aggregated control' : 'terrain'} cells</dd></div>
+      <div><dt>{reference ? 'NVE river routing' : 'Drainage'}</dt><dd>{network
+        ? `${network.connectedReaches} connected reaches · one lake-network exit`
+        : `One constructed outlet · ${catchment.cells.length.toLocaleString()} terrain cells`}</dd></div>
     </dl>
     <div className="catchment-scenario">
       <label>Rainfall multiplier: {number(rainfallScale, 2)}×
@@ -105,7 +109,7 @@ export function SyntheticCatchmentDemo({ reference }: { reference?: ReferenceCat
       <button type="button" onClick={reset}>Reset catchment simulation</button>
     </div>
     <p className="terrain-help">A spatially uniform, invented 24-hour storm (86 mm at 1×), followed by 48 dry hours. {reference
-      ? 'Assumed shortest-path routing connects 400 m aggregated control areas to the lake destination. It can cross real divides and rise uphill; it does not identify natural drainage, NVE rivers, regulated transfers or tunnels.'
+      ? 'Source coordinate order and shared endpoints define the NVE channel network; no shortest-path bridges or forced uphill hillslope routes are added. Strictly descending mesh edges capture nearby NVE reaches within 50 m, with response areas grouped on a 400 m grid by receiving reach. Flat/unresolved or differently draining terrain is excluded. This partial response area does not establish a natural catchment, regulated transfers or tunnels.'
       : 'Steepest descending mesh edges route water to the outlet; there are no inferred real-world rivers.'}</p>
     <div className="catchment-theme-controls" role="group" aria-label="Synthetic terrain colour theme">
       {CATCHMENT_THEMES.map(entry => <button key={entry.id} type="button" aria-pressed={theme === entry.id}
@@ -113,7 +117,7 @@ export function SyntheticCatchmentDemo({ reference }: { reference?: ReferenceCat
       <label><input type="checkbox" checked={showRain} onChange={event => setShowRain(event.target.checked)} />Show rainfall columns</label>
     </div>
     <p className="terrain-help" aria-live="polite">{reference && theme === 'cover'
-      ? 'Simplified dominant AR50 groups per 400 m control area, not exact triangle fractions. Water includes all mapped water in the rectangle; agriculture maps to grassland and developed areas to the low-storage rock group for this demonstration.'
+      ? 'Simplified dominant AR50 groups per modeled response area, not exact triangle fractions. Grey terrain is excluded from rainfall volume and runoff. Agriculture maps to grassland and developed areas to the low-storage rock group for this demonstration.'
       : reference && theme === 'elevation' ? 'Dark green to light ochre: low to high aggregated control-area elevation in historical NN54, not NN2000.'
         : reference && theme === 'slope' ? 'Yellow: 0°. Red: 60° or steeper. Area-weighted mean of source triangle slopes per control area.'
         : legends[theme]}</p>
@@ -127,7 +131,7 @@ export function SyntheticCatchmentDemo({ reference }: { reference?: ReferenceCat
     }}>Retry synthetic viewer</button></div>
       : <Suspense fallback={<p role="status">Building synthetic 3D catchment...</p>}>
         <TerrainCanvas key={viewerRevision} terrain={reference?.terrain ?? catchment}
-          name={reference ? 'Lauvastølvatnet historical terrain with assumed drainage simulation' : 'Synthetic Fjell catchment (invented)'}
+          name={reference ? 'Lauvastølvatnet historical terrain with NVE river routing' : 'Synthetic Fjell catchment (invented)'}
           catchment={catchment} view={view} onPick={setSelectedCell} onError={renderError} />
       </Suspense>}
     <div className="catchment-time-controls">
@@ -154,11 +158,13 @@ export function SyntheticCatchmentDemo({ reference }: { reference?: ReferenceCat
             && <option value={selectedCell}>Picked cell {selectedCell + 1}</option>}
         </select>
       </label>
-      <p>Click the 3D surface or choose an example above. Pink marks the selected cell; the gold sphere marks {reference ? 'the assumed destination, not a surveyed outlet' : 'the outlet'}.</p>
+      <p>Click {reference ? 'coloured terrain' : 'the 3D surface'} or choose an example above. Pink marks the selection; the gold sphere marks {reference ? 'the NVE lake-network exit, not a surveyed control structure' : 'the outlet'}.</p>
+      {selectedReach && <p>NVE reach {selectedReach.reachId} · {selectedReach.kind}. A channel-routing store with no local rainfall or soil-response area; its flow comes from upstream modeled response areas.</p>}
       <dl className="catchment-summary">
         <div><dt>Cell {selectedCell + 1} · {CATCHMENT_COVERS[cell.cover].label}</dt><dd>{number(cell.elevation)} m · slope {number(cell.slopeDegrees)}°</dd></div>
         <div><dt>Upstream contributing area</dt><dd>{number(cell.contributingM2 / 1e6, 3)} km²</dd></div>
-        <div><dt>Generated local runoff / soil saturation</dt><dd>{number(frame.runoffMm[selectedCell], 2)} mm / {number(frame.soilFraction[selectedCell] * 100)}%</dd></div>
+        <div><dt>Generated local runoff / soil saturation</dt><dd>{selectedReach ? 'Not applicable to a channel-only store'
+          : `${number(frame.runoffMm[selectedCell], 2)} mm / ${number(frame.soilFraction[selectedCell] * 100)}%`}</dd></div>
         <div><dt>Hourly mean routed flow</dt><dd>{number(frame.flowM3s[selectedCell], 2)} m³/s</dd></div>
       </dl>
     </section>
@@ -167,11 +173,11 @@ export function SyntheticCatchmentDemo({ reference }: { reference?: ReferenceCat
       <p>Rainfall splits into immediate runoff and an assumed soil store. Excess soil water also becomes runoff.
         Forest/grass/wetland/rock/water storage capacities are 85/55/25/6/1 mm, with bypass fractions 8/15/25/70/100%.
         Each hour 1.5% of the retained soil water leaves as deep drainage. A simple linear-reservoir cascade
-        routes generated runoff {reference ? 'along assumed pathways, regardless of terrain gradient,' : 'downhill'} with assumed travel times (not calibrated river hydraulics).
+        routes generated runoff {reference ? 'through the connected NVE channel network' : 'downhill'} with assumed travel times (not calibrated river hydraulics).
         Water cells are not lake-level or reservoir-operation models.</p>
       <p>No snow, glacier melt, evaporation, groundwater return, reservoirs, diversions or water-level simulation.
         Channel widths and rainfall columns are visual encodings, not measured physical dimensions.
-        {reference ? 'Control areas aggregate horizontal source-triangle shares onto a 400 m grid. Cell heights and slopes are area-weighted; the marker lies at a representative mesh vertex, not the control-area mean elevation.'
+        {reference ? 'Response areas aggregate horizontal source-triangle vertex shares on a 400 m grid by receiving reach. Local cover is simplified from dominant vertex classes. Captured runoff enters the upstream end of its first reached NVE segment; this is a timing approximation, not hydraulic coupling. Heights and slopes are area-weighted; the marker lies at a representative mesh vertex. NVE reaches have zero local rainfall area, so channel storage does not double-count rainfall.'
           : 'Cells are vertex-centred control areas allocated from adjacent triangles. There are no real dates or geographic coordinates.'}</p>
       <dl className="catchment-summary">
         <div><dt>Cumulative rainfall input</dt><dd>{number(frame.rainfallTotalM3, 0)} m³</dd></div>
@@ -192,6 +198,23 @@ export function SyntheticCatchmentDemo({ reference }: { reference?: ReferenceCat
         AR50 grouping uses dominant face codes and whole control areas, not exact class-fraction areas.
         No bathymetry, observed lake levels, real rainfall, discharge or engineered transfers are supplied.
         This static reference dataset is separate from runtime Fabric sources; loaded analytical arrays remain only in page memory.</p>
+      {network && <>
+        <p>Contains NVE ELVIS elvenett data under NLOD 1.0, fetched 9 December 2026.
+          All 2,001 cached object IDs matched the live NVE extent query on 10 December 2026; geometry remains that snapshot.
+          Source positional error: 50 m. Lake centerlines and NVE-labelled fictitious links are retained as such, not presented as surveyed rivers.
+          <a href="https://www.nve.no/kart/kartdata/vassdragsdata/elvenettverk-elvis/" target="_blank" rel="noreferrer"> NVE source documentation</a>.
+          Source SHA-256: <code>{network.sourceSha256}</code>.</p>
+        <p>{network.connectedReaches} of {network.sourceReaches} source reaches connect to this lake exit.
+          Joins use source endpoints rounded to 1 mm; cycles and ambiguous downstream branching are refused.
+          The exit is corroborated by more than 10 m of fall along the downstream NVE river.
+          {` ${network.terrainDirectionChecks}`} accepted reaches have more than 10 m net endpoint fall in the historical mesh;
+          {` ${network.connectedReaches - network.terrainDirectionChecks}`} have insufficient fall for independent DEM direction resolution and retain source-order/topology direction.
+          This is a direction-consistency check, not surveyed flow-direction certification.</p>
+        <p>Excluded response area: {number(network.excludedAreaM2 / 1e6, 2)} km² of the {number(network.referenceAreaM2 / 1e6, 2)} km² rectangle.
+          Only {number(catchment.areaM2 / 1e6, 2)} km² contributes to this simulation; it is incomplete and is NOT the lake catchment area.
+          Across the source extract, {network.rejected.outsideTerrain} reaches extend outside the mesh and {network.rejected.uphillOver10m} rise more than 10 m between endpoints.
+          Those reaches and upstream paths depending on them are not routed; other disconnected drainage, uncaptured depressions and flat terrain are excluded, never forced to the outlet.</p>
+      </>}
     </details>}
   </section>
 }

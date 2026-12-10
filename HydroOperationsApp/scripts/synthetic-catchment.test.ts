@@ -120,9 +120,17 @@ test('Lauvastølvatnet reference and routing assets are hash-bound, area conserv
   assert.equal(createHash('sha256').update(referenceText).digest('hex'), LAUVASTOLVATNET_MODEL_HASH)
   const model = parseLauvastolvatnetModel(referenceText, referenceTerrain)
   assert.equal(referenceTerrain.positions.length / 3, 97_642)
-  assert.equal(model.cells.length, 933)
   assert.ok(model.vertexCells?.length === 97_642)
-  close(model.areaM2, 139.435458e6, 1e-8)
+  assert.ok(model.riverNetwork)
+  close(model.riverNetwork.referenceAreaM2, 139.435458e6, 1e-8)
+  assert.ok(model.areaM2 > 0 && model.areaM2 < model.riverNetwork.referenceAreaM2)
+  close(model.areaM2 + model.riverNetwork.excludedAreaM2, model.riverNetwork.referenceAreaM2)
+  assert.ok(model.vertexCells?.includes(-1), 'Unresolved terrain must not be forced into the network')
+  assert.equal(model.riverNetwork.reaches.length, model.streams.length)
+  assert.ok(model.riverNetwork.reaches.some(reach => reach.positions.length > 6), 'Render real polylines, not straight control-cell links')
+  assert.ok(model.riverNetwork.reaches.some(reach => reach.kind === 'InnsjøMidtlinje'))
+  assert.ok(model.riverNetwork.reaches.some(reach => reach.kind === 'ElvelinjeFiktiv'))
+  for (const reach of model.riverNetwork.reaches) assert.equal(model.cells[reach.cell].areaM2, 0, 'Channel rainfall area must not be counted twice')
   close(Object.values(model.coverAreaM2).reduce((sum, area) => sum + area, 0), model.areaM2)
   assert.ok(model.coverAreaM2.water > 0)
   for (const [rain, wetness] of [[1, 0.45], [3, 1], [0, 0]]) {
@@ -132,15 +140,20 @@ test('Lauvastølvatnet reference and routing assets are hash-bound, area conserv
     assert.ok(rain ? simulation.peakFlowM3s > 0 : simulation.peakFlowM3s === 0)
   }
   const html = renderToStaticMarkup(createElement(SyntheticCatchmentDemo, { reference: { terrain: referenceTerrain, catchment: model } }))
-  for (const text of ['Lauvastølvatnet demonstration', 'NOT a delineated', 'can cross real divides',
-    'NN54', 'not a surveyed outlet', 'dominant AR50', 'not exact triangle fractions', 'not calibrated']) {
-    assert.ok(html.includes(text), `Missing reference caveat ${text}`)
+  for (const text of ['Lauvastølvatnet demonstration', 'NOT a delineated', 'NVE ELVIS',
+    'NN54', 'not a surveyed control structure', 'dominant AR50', 'not exact triangle fractions', 'not calibrated',
+    'Grey terrain is excluded', 'insufficient fall', '111.22', '28.21', 'lake centerlines', 'fictitious links']) {
+    assert.ok(html.toLowerCase().includes(text.toLowerCase()), `Missing reference caveat ${text}`)
   }
   assert.ok(!html.includes('Invented terrain, land cover'))
 })
 
 test('reference decoder rejects mismatched geometry, unsafe routing, missing cover and broken water balance', () => {
-  type StoredModel = { meshSha256: string; vertexCells: number[]; positions: number[]; cells: CatchmentCell[]; descending: number[] }
+  type StoredModel = {
+    meshSha256: string; vertexCells: number[]; positions: number[]; cells: CatchmentCell[]; descending: number[]
+    rivers: { cell: number; positions: number[]; dropM: number }[]
+    routing: { sourceSha256: string; excludedAreaM2: number; terrainDirectionChecks: number }
+  }
   const change = (mutate: (model: StoredModel) => void) => {
     const value: StoredModel = JSON.parse(referenceText)
     mutate(value)
@@ -155,4 +168,13 @@ test('reference decoder rejects mismatched geometry, unsafe routing, missing cov
   change(model => { model.cells[0].areaM2 = -1 })
   change(model => { model.cells[0].areaM2 += 100 })
   change(model => { model.descending[0] = model.descending[1] })
+  change(model => { model.vertexCells[0] = -2 })
+  change(model => { model.routing.sourceSha256 = '0'.repeat(64) })
+  change(model => { model.routing.excludedAreaM2 = 0 })
+  change(model => { model.routing.terrainDirectionChecks++ })
+  change(model => { model.rivers[0].dropM = -11 })
+  change(model => { model.rivers[0].cell = model.rivers[1].cell })
+  change(model => { model.rivers.pop() })
+  change(model => { model.rivers[0].positions[0] += 100 })
+  change(model => { model.cells[model.descending[0]].contributingM2 += 100 })
 })

@@ -52,7 +52,7 @@ export function TerrainPage() {
     }
   }
   return <div className="v2-domain-page terrain-page">
-    <header className="terrain-heading"><Mountain size={28} /><div><span className="v2-eyebrow">Rasputin terrain and synthetic demonstration</span><h1>Catchment terrain</h1><p>Explore Lauvastølvatnet reference terrain with an assumed simulation, or import a Rasputin mesh. No live Fabric source connection is required.</p></div></header>
+    <header className="terrain-heading"><Mountain size={28} /><div><span className="v2-eyebrow">Rasputin terrain and synthetic demonstration</span><h1>Catchment terrain</h1><p>Explore Lauvastølvatnet reference terrain with NVE river routing and synthetic runoff, or import a Rasputin mesh. No live Fabric source connection is required.</p></div></header>
     <LauvastolvatnetDemo />
     <details className="terrain-instructions"><summary>Original entirely invented Fjell catchment</summary><SyntheticCatchmentDemo /></details>
     <details className="terrain-instructions"><summary>Standalone daily rainfall-to-runoff calculator</summary><SyntheticRunoffCalculator /></details>

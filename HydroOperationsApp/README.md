@@ -28,23 +28,45 @@ that runs **inside Microsoft Fabric** and gives a hydropower operations team one
 
 ## Catchment terrain (Rasputin)
 
-The tab opens with **Lauvastølvatnet historical reference terrain and an explicitly
-assumed demonstration drainage area**. The unchanged 8.3 MB Rasputin mesh
+The tab opens with **Lauvastølvatnet historical reference terrain and NVE ELVIS
+river-network routing**. The unchanged 8.3 MB Rasputin mesh
 (97,642 vertices / 194,630 triangles) is SHA-256 verified before rendering.
 The 139.435458 km² rectangle is **not the lake's delineated catchment**.
-The assumed destination is a mesh point inside NVE lake 1885, not a surveyed outlet.
+The destination is the NVE lake-1885 network exit, not the former assumed lake-centre
+point and not a surveyed control structure.
 The reference and its digest-bound routing model are packaged static examples,
 not bundled fallbacks for unavailable Fabric analytical sources.
 
-The simulation aggregates horizontal triangle control areas into 933 occupied
-400 m bins. Source AR50 dominant face codes are simplified into forest, grassland,
-wetland, rock/low-storage and water groups; displayed cover shares describe
-whole-bin dominant groups, not exact AR50 fractions. Agriculture maps to grassland,
-developed areas to rock/low-storage. An explicit shortest-path assumption routes
-every bin to the demonstration destination; it can cross real divides and rise
-uphill. Cyan paths are drawn over terrain for visibility, not surveyed rivers or
-physically valid hydraulic routing. All rainfall, soil parameters and runoff remain
-synthetic. The same 72-hour controls, themes, hydrograph and cell inspector apply.
+The preserved 9 December 2026 NVE extraction contains 2,001 reaches. A live
+object-ID query for the original extent matched all cached IDs on 10 December;
+this is an ID-completeness check, not a new geometry download. The routing model
+retains 449 connected source reaches feeding the lake exit. Source coordinate
+order is preserved, endpoints join only after rounding to 1 mm, and cyclic or
+ambiguous downstream branching fails explicitly. The exit requires corroborating
+historical-DEM fall exceeding 10 m along its downstream NVE river. Out-of-mesh
+reaches (457 across this extract), endpoint rises exceeding 10 m (3), and upstream
+paths depending on them are excluded. Of the retained reaches, 155 have net
+endpoint fall over 10 m; the remaining 294 retain source-order/topology direction
+without independent DEM direction resolution. This checks consistency, not surveyed
+flow direction; NVE's stated positional error is 50 m.
+
+Runoff response areas follow strictly descending mesh edges until within 50 m
+of their nearest NVE reach. Only paths reaching the retained network contribute:
+**28.212036 km² modeled; 111.223422 km² excluded**, not a natural catchment area.
+Flat/unresolved terrain, other drainage and uncaptured paths remain grey; they are
+never forced uphill or across divides to the selected lake. Horizontal triangle
+vertex shares are grouped on a 400 m grid by receiving reach. Simplified dominant
+AR50 classes describe response areas, not exact class fractions. Agriculture maps
+to grassland, developed areas to rock/low-storage. Each response area's runoff
+enters the upstream end of its first reached NVE segment, a synthetic timing
+approximation. Channel stores have zero rainfall area, avoiding double counting.
+
+Full NVE polylines are draped over the historical mesh rather than replaced with
+straight control-cell links. Cyan denotes rivers/streams, blue lake centerlines
+and purple NVE-labelled fictitious links; the latter are not surveyed rivers.
+Widths encode synthetic routed flow, not river width. Rainfall, soil parameters,
+runoff, hillslope capture and travel times remain synthetic and uncalibrated.
+The same 72-hour controls, themes, hydrograph and cell inspector apply.
 No lake-level, reservoir-operation, bathymetry or engineered-transfer model is included.
 
 Sources: modified Kartverket historical 2013-based DTM10 (CC BY 4.0),
@@ -57,11 +79,16 @@ filled-flag triangles span 0.1048252 km²; actual nearest-class gap filling span
 `src/assets/terrain/lauvastolvatnet.json` and displayed in the provenance panel.
 No input licences are replaced by Rasputin's MIT software licence.
 
-Regenerate the deterministic assumed model (Python standard library only):
+The unchanged NVE GeoPackage and source/licensing/processing audit are in
+`scripts/data/lauvastolvatnet-nve-rivers.*`. The preprocessing reader requires
+its reviewed SHA-256 and uses no GIS dependencies or network requests.
+Regenerate the deterministic NVE model (Python standard library only):
 `python scripts/prepare-lauvastolvatnet.py --mesh src/assets/terrain/lauvastolvatnet.ply --out src/assets/terrain/lauvastolvatnet.model.json`.
 Its SHA-256 is pinned in `src/ui-shared/lauvastolvatnet.ts`; reviewed model changes
 require updating that digest. Download/read/hash errors fail visibly without
 substituting invented terrain or previous values.
+Routing rejection tests:
+`python -m unittest discover -s scripts -p test_nve_routing.py`.
 
 The expandable original **fully synthetic 3D catchment demonstration** is retained. No upload,
 Fabric connection or live data is needed. Its local-metre valley, land-cover
